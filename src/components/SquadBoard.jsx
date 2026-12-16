@@ -50,7 +50,7 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
       <section className="space-y-5">
         <div>
           <h2 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-3xl">Squad Board</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          <p className="mt-1 text-sm text-[var(--text-secondary)] lg:text-[0.9375rem]">
             {formatDisplayDate(selectedDate)} · Weekly progress &amp; consistency across{' '}
             {members.map((m) => m.name).join(', ')}
           </p>
@@ -65,44 +65,44 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                     className="h-3 w-3 rounded-full"
                     style={{ backgroundColor: m.avatarColor }}
                   />
-                  <span className="text-lg font-bold tracking-tight">{m.name}</span>
-                  {idx === 0 && (
+                  <span className="text-lg font-bold tracking-tight lg:text-xl">{m.name}</span>
+                  {idx === 0 && (m.weekly.completedPillars > 0 || m.streak > 0) && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
                       <Trophy className="h-3.5 w-3.5" /> Leader
                     </span>
                   )}
                 </div>
-                <span className="inline-flex items-center gap-1 text-sm font-semibold text-amber-600 dark:text-amber-400">
-                  <Flame className="h-4 w-4" />
-                  <span className="font-mono-num">{m.streak}d</span>
+                <span className="inline-flex items-center gap-1 text-sm font-semibold text-amber-600 dark:text-amber-400 lg:text-base">
+                  <Flame className="h-4 w-4 lg:h-[1.125rem] lg:w-[1.125rem]" />
+                  <span className="font-mono-num lg:text-xl lg:font-bold">{m.streak}d</span>
                 </span>
               </div>
 
-              <div className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-2 text-[0.8125rem] text-[var(--text-secondary)]">
+              <div className="mt-4 flex flex-wrap items-baseline gap-x-5 gap-y-2 text-[0.8125rem] text-[var(--text-secondary)] lg:text-sm">
                 <div>
-                  <span className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                  <span className="font-mono-num text-base font-bold text-[var(--text-primary)] lg:text-xl">
                     {m.weekly.completedPillars}
                   </span>
-                  <span className="font-mono-num text-[var(--text-muted)]">
+                  <span className="font-mono-num text-[var(--text-muted)] lg:text-sm">
                     /{m.weekly.maxPillars}
                   </span>{' '}
                   week
                 </div>
                 <div>
-                  <span className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                  <span className="font-mono-num text-base font-bold text-[var(--text-primary)] lg:text-xl">
                     {m.totals.dsa}
                   </span>{' '}
                   DSA
                 </div>
                 <div>
-                  <span className="font-mono-num text-base font-bold text-[var(--text-primary)]">
+                  <span className="font-mono-num text-base font-bold text-[var(--text-primary)] lg:text-xl">
                     {m.totals.jobs}
                   </span>{' '}
                   Jobs
                 </div>
                 <div>
                   Best{' '}
-                  <span className="font-mono-num font-bold text-[var(--text-primary)]">
+                  <span className="font-mono-num font-bold text-[var(--text-primary)] lg:text-xl">
                     {m.bestStreak}d
                   </span>
                 </div>
@@ -115,8 +115,8 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
       {/* Borderless Daily Comparison Sheet */}
       <section className="space-y-3">
         <div className="flex items-baseline justify-between">
-          <h3 className="text-lg font-bold tracking-tight">Daily Breakdown</h3>
-          <span className="text-[0.8125rem] font-medium text-[var(--text-secondary)]">
+          <h3 className="text-lg font-bold tracking-tight lg:text-xl">Daily Breakdown</h3>
+          <span className="text-[0.8125rem] font-medium text-[var(--text-secondary)] lg:text-sm">
             {formatShortDate(selectedDate)}
           </span>
         </div>
@@ -126,7 +126,7 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
             <table className="w-full min-w-[42.5rem] border-collapse text-left text-[0.8125rem]">
               <thead>
                 <tr className="hairline-b text-[var(--text-secondary)]">
-                  <th className="px-6 py-4 font-semibold">Pillar</th>
+                  <th className="px-6 py-4 font-semibold lg:text-sm">Pillar</th>
                   {members.map((m) => {
                     const score = computeDailyScore(data.logsByMember?.[m.id], settings);
                     return (
@@ -136,10 +136,10 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                             className="h-2.5 w-2.5 rounded-full"
                             style={{ backgroundColor: m.avatarColor }}
                           />
-                          <span className="text-sm font-bold text-[var(--text-primary)]">
+                          <span className="text-sm font-bold text-[var(--text-primary)] lg:text-base">
                             {m.name}
                           </span>
-                          <span className="font-mono-num text-xs font-bold text-[var(--text-muted)]">
+                          <span className="font-mono-num text-xs font-bold text-[var(--text-muted)] lg:text-[0.8125rem]">
                             {score.completedCount}/7
                           </span>
                         </div>
@@ -154,7 +154,7 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                     key={pillar.key}
                     className="align-top transition hover:bg-[var(--bg-soft)]/50"
                   >
-                    <td className="px-6 py-3.5 text-sm font-semibold text-[var(--text-primary)]">
+                    <td className="px-6 py-3.5 text-sm font-semibold text-[var(--text-primary)] lg:text-[0.9375rem]">
                       {pillar.label}
                     </td>
                     {members.map((m) => {
@@ -162,6 +162,7 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                       const score = computeDailyScore(log, settings);
                       const done = score.pillarsDone[pillar.key];
                       const detail = getPillarSummary(log, pillar.key, settings);
+                      const isPendingLabel = !done && detail === 'Pending';
 
                       return (
                         <td key={m.id} className="px-4 py-3.5">
@@ -176,10 +177,12 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                               {done && <Check className="h-2.5 w-2.5 stroke-[3]" />}
                             </span>
                             <span
-                              className={`line-clamp-2 ${
+                              className={`line-clamp-2 lg:text-[0.9375rem] ${
                                 done
-                                  ? 'font-medium text-[var(--text-primary)]'
-                                  : 'text-[var(--text-secondary)]'
+                                  ? 'font-medium text-[var(--text-primary)] lg:font-semibold'
+                                  : isPendingLabel
+                                    ? 'text-[var(--text-secondary)] lg:text-[var(--text-muted)]'
+                                    : 'text-[var(--text-secondary)]'
                               }`}
                             >
                               {detail}
@@ -191,14 +194,22 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                   </tr>
                 ))}
                 <tr className="align-top">
-                  <td className="px-6 py-3.5 text-sm font-semibold text-[var(--text-secondary)]">
+                  <td className="px-6 py-3.5 text-sm font-semibold text-[var(--text-secondary)] lg:text-[0.9375rem]">
                     Daily Reflection
                   </td>
                   {members.map((m) => {
                     const log = data.logsByMember?.[m.id];
+                    const reflection = log?.daily_reflection?.trim();
                     return (
-                      <td key={m.id} className="px-4 py-3.5 italic text-[var(--text-secondary)]">
-                        {log?.daily_reflection?.trim() || '—'}
+                      <td
+                        key={m.id}
+                        className={`px-4 py-3.5 italic lg:text-[0.9375rem] ${
+                          reflection
+                            ? 'text-[var(--text-secondary)]'
+                            : 'text-[var(--text-secondary)] lg:text-[var(--text-muted)]'
+                        }`}
+                      >
+                        {reflection || '—'}
                       </td>
                     );
                   })}
@@ -213,12 +224,12 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
       <section className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <h3 className="text-lg font-bold tracking-tight">30-Day Rhythm</h3>
-            <p className="text-[0.8125rem] text-[var(--text-secondary)]">
+            <h3 className="text-lg font-bold tracking-tight lg:text-xl">30-Day Rhythm</h3>
+            <p className="text-[0.8125rem] text-[var(--text-secondary)] lg:text-sm">
               Click any day dot to inspect or edit that date
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-secondary)] lg:text-[0.8125rem]">
             <span>Less</span>
             <span className="track-bar h-3 w-3 rounded-full" />
             <span className="h-3 w-3 rounded-full bg-amber-400/85" />
@@ -243,9 +254,11 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                       className="h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: m.avatarColor }}
                     />
-                    <span className="text-sm font-bold text-[var(--text-primary)]">{m.name}</span>
+                    <span className="text-sm font-bold text-[var(--text-primary)] lg:text-base">
+                      {m.name}
+                    </span>
                   </div>
-                  <span className="font-mono-num text-[0.8125rem] font-medium text-[var(--text-secondary)]">
+                  <span className="font-mono-num text-[0.8125rem] font-medium text-[var(--text-secondary)] lg:text-sm">
                     {m.totals.activeDays}d active
                   </span>
                 </div>
@@ -257,7 +270,7 @@ export default function SquadBoard({ data, selectedDate, onSelectDateAndMember }
                       type="button"
                       onClick={() => onSelectDateAndMember(cell.date, m.id)}
                       title={`${formatShortDate(cell.date)}: ${cell.completedCount}/7 targets · DSA ${cell.dsaCount} · Jobs ${cell.jobsCount}`}
-                      className={`h-4 w-4 rounded-full transition hover:scale-125 ${getDotStyle(
+                      className={`h-4 w-4 rounded-full transition hover:scale-125 lg:h-[1.125rem] lg:w-[1.125rem] ${getDotStyle(
                         cell.completedCount
                       )}`}
                     />

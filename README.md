@@ -79,9 +79,11 @@ Serves both the compiled React frontend (`dist/`) and the REST API on `http://lo
 npm test
 ```
 
-## Sharing With Friends
+## Live Deployment & Sharing With Friends
+- **Live URL (Railway)**: https://placement-prep-tracker-production.up.railway.app
+- **Railway Persistent Storage**: Attach a Railway **Volume** mounted at `/data` and set environment variable `DATA_DIR=/data` so `tracker.sqlite` persists across redeploys.
 - **Same Wi-Fi / LAN**: Run `npm run build` and `npm start`, then share `http://<your-local-ip>:3001` with Nikhil, Rohit, and Aman.
-- **Cloud Hosting (Render / Railway / Fly.io)**:
+- **Other Cloud Hosts (Fly.io / Render Starter)**:
   - Build command: `npm install && npm run build`
   - Start command: `npm start`
-  - Mount a persistent disk and set `DATA_DIR=/path/to/persistent/disk` (or `DB_PATH`) so `tracker.sqlite` persists across redeploys.
+  - Mount a persistent disk/volume and set `DATA_DIR=/path/to/persistent/disk` (or `DB_PATH`) so `tracker.sqlite` persists across redeploys.
