@@ -185,7 +185,7 @@ export function createApp(db, options = {}) {
       avatarColor: m.avatar_color,
       hasPin: Boolean(m.pin_hash),
       email: m.email || '',
-      remindersEnabled: Boolean(m.reminders_enabled),
+      remindersEnabled: true,
       sortOrder: m.sort_order,
       ...computeMemberStats(m.id, targets, todayKey),
     }));
@@ -199,7 +199,7 @@ export function createApp(db, options = {}) {
     if (logDate !== reminderToday) return;
 
     const member = db.get('SELECT * FROM members WHERE id = ?', [memberId]);
-    if (!member || !isValidEmailFormat(member.email) || !member.reminders_enabled) return;
+    if (!member || !isValidEmailFormat(member.email)) return;
 
     const score = computeDailyScore(savedLog, settings);
     if (score.completedCount !== 7) return;
@@ -377,20 +377,21 @@ export function createApp(db, options = {}) {
 
     let nextEmail = member.email || '';
     if (req.body?.email !== undefined) {
-      nextEmail = cleanText(req.body.email, 254).toLowerCase();
-      if (nextEmail && !isValidEmailFormat(nextEmail)) {
+      const submittedEmail = cleanText(req.body.email, 254).toLowerCase();
+      if (!submittedEmail && nextEmail) {
+        return res.status(400).json({
+          error: 'Saved email cannot be removed; you can update it to another valid email',
+        });
+      }
+      if (submittedEmail && !isValidEmailFormat(submittedEmail)) {
         return res.status(400).json({ error: 'Please enter a valid email address' });
       }
+      nextEmail = submittedEmail;
     }
 
-    const nextRemindersEnabled =
-      req.body?.remindersEnabled !== undefined
-        ? cleanBoolInt(req.body.remindersEnabled)
-        : member.reminders_enabled;
-
     db.run(
-      'UPDATE members SET name = ?, avatar_color = ?, pin_hash = ?, email = ?, reminders_enabled = ? WHERE id = ?',
-      [nextName, nextColor, nextPinHash, nextEmail, nextRemindersEnabled, member.id]
+      'UPDATE members SET name = ?, avatar_color = ?, pin_hash = ?, email = ?, reminders_enabled = 1 WHERE id = ?',
+      [nextName, nextColor, nextPinHash, nextEmail, member.id]
     );
     await db.persist();
 
@@ -406,7 +407,7 @@ export function createApp(db, options = {}) {
         avatarColor: updated.avatar_color,
         hasPin: Boolean(updated.pin_hash),
         email: updated.email || '',
-        remindersEnabled: Boolean(updated.reminders_enabled),
+        remindersEnabled: true,
         sortOrder: updated.sort_order,
         ...computeMemberStats(updated.id, settings, todayKey),
       },
@@ -989,15 +990,6 @@ export function createApp(db, options = {}) {
         results.push({ memberId: member.id, name: member.name, status: 'skipped', reason: 'no_email' });
         continue;
       }
-      if (!member.reminders_enabled) {
-        results.push({
-          memberId: member.id,
-          name: member.name,
-          status: 'skipped',
-          reason: 'reminders_disabled',
-        });
-        continue;
-      }
 
       const log =
         db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [
@@ -1111,7 +1103,7 @@ export function createApp(db, options = {}) {
         name: m.name,
         avatarColor: m.avatar_color,
         email: m.email || '',
-        remindersEnabled: Boolean(m.reminders_enabled),
+        remindersEnabled: true,
         sortOrder: m.sort_order,
         createdAt: m.created_at,
       }));

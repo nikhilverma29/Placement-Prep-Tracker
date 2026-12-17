@@ -349,7 +349,7 @@ export function buildReminderEmail({
                   </a>
                 </div>
                 <p style="margin:22px 0 0;font-size:12px;color:#94a3b8;">
-                  PrepSquad personal reminder · You can pause or change these anytime in Settings.
+                  PrepSquad personal reminder · Pauses automatically once you hit 7/7 for the day.
                 </p>
               </td>
             </tr>

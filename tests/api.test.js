@@ -310,17 +310,28 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
     assert.equal(m1Member.email, 'nikhil@example.com');
     assert.equal(m1Member.remindersEnabled, true);
 
-    // m2 has email and reminders enabled; m3 has email but reminders disabled
+    // m2 has email; attempting to clear saved email to "" returns 400
     await fetch(`${ctx.baseUrl}/api/members/m2`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'rohit@example.com', remindersEnabled: true }),
+      body: JSON.stringify({ email: 'rohit@example.com' }),
     });
-    await fetch(`${ctx.baseUrl}/api/members/m3`, {
+    const clearEmailRes = await fetch(`${ctx.baseUrl}/api/members/m2`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'aman@example.com', remindersEnabled: false }),
+      body: JSON.stringify({ email: '' }),
     });
+    assert.equal(clearEmailRes.status, 400);
+
+    // m3 has no email yet; sending remindersEnabled: false is ignored (stays true)
+    const m3DisableAttempt = await fetch(`${ctx.baseUrl}/api/members/m3`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ remindersEnabled: false }),
+    });
+    assert.equal(m3DisableAttempt.status, 200);
+    const m3Data = await m3DisableAttempt.json();
+    assert.equal(m3Data.member.remindersEnabled, true);
 
     // 2. Test-reminder endpoint requires PIN auth and does NOT pollute reminder_sends
     const unauthTestRes = await fetch(`${ctx.baseUrl}/api/members/m1/test-reminder`, {
@@ -371,7 +382,7 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
       [
         ['m1', 'sent', '12:30'],
         ['m2', 'sent', '12:30'],
-        ['m3', 'skipped', 'reminders_disabled'],
+        ['m3', 'skipped', 'no_email'],
       ]
     );
 
@@ -435,7 +446,7 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
     await ctx.app.locals.flushPendingEmails();
     assert.equal(sentEmails.length, beforeCongratsCount + 1);
 
-    // 7. Later slot (17:00) skips m1 (already_completed_today) and sends 17:00 to m2
+    // 7. Later slot (17:00) skips m1 (already_completed_today), sends 17:00 to m2, skips m3 (no_email)
     const run2Res = await fetch(`${ctx.baseUrl}/api/reminders/run?slot=17:00`, {
       method: 'POST',
       headers: { 'x-reminder-secret': 'super-secret-cron-key' },
@@ -447,12 +458,33 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
       [
         ['m1', 'skipped', 'already_completed_today'],
         ['m2', 'sent', '17:00'],
-        ['m3', 'skipped', 'reminders_disabled'],
+        ['m3', 'skipped', 'no_email'],
       ]
     );
     assert.equal(sentEmails.at(-1).to, 'rohit@example.com');
     assert.ok(sentEmails.at(-1).subject.includes('5 PM'));
     assert.equal(sentEmails.at(-1).text.includes('Nikhil'), false);
+
+    // Once m3 saves an email (even if remindersEnabled: false was sent earlier), m3 receives reminders
+    await fetch(`${ctx.baseUrl}/api/members/m3`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'aman@example.com', remindersEnabled: false }),
+    });
+    const run3 = await (
+      await fetch(`${ctx.baseUrl}/api/reminders/run?slot=21:00`, {
+        method: 'POST',
+        headers: { 'x-reminder-secret': 'super-secret-cron-key' },
+      })
+    ).json();
+    assert.deepEqual(
+      run3.results.map((r) => [r.memberId, r.status, r.reason || r.slot]),
+      [
+        ['m1', 'skipped', 'already_completed_today'],
+        ['m2', 'sent', '21:00'],
+        ['m3', 'sent', '21:00'],
+      ]
+    );
 
     // 8. Export never leaks reminder or webhook secrets
     const exportText = await (await fetch(`${ctx.baseUrl}/api/export`)).text();

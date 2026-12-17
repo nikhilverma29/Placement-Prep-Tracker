@@ -16,9 +16,6 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
   const [name, setName] = useState(member.name);
   const [avatarColor, setAvatarColor] = useState(member.avatarColor);
   const [email, setEmail] = useState(member.email || '');
-  const [remindersEnabled, setRemindersEnabled] = useState(
-    member.remindersEnabled !== undefined ? member.remindersEnabled : true
-  );
   const [newPin, setNewPin] = useState('');
   const [saving, setSaving] = useState(false);
   const [testingEmail, setTestingEmail] = useState(false);
@@ -32,13 +29,10 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
     }
     setSaving(true);
     try {
-      const nextRemindersEnabled =
-        extra.remindersEnabled !== undefined ? extra.remindersEnabled : remindersEnabled;
       const res = await api.updateMember(member.id, {
         name,
         avatarColor,
         email,
-        remindersEnabled: nextRemindersEnabled,
         today: todayKey,
         ...extra,
       });
@@ -60,19 +54,6 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
       return false;
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleToggleReminders() {
-    if (!isUnlocked) {
-      onRequestUnlock(member);
-      return;
-    }
-    const nextVal = !remindersEnabled;
-    setRemindersEnabled(nextVal);
-    const ok = await saveProfile({ remindersEnabled: nextVal });
-    if (!ok) {
-      setRemindersEnabled(!nextVal);
     }
   }
 
@@ -240,32 +221,8 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="text-[0.8125rem] font-semibold text-[var(--text-primary)]">
-              Enable daily reminders
-            </div>
-            <div className="text-xs text-[var(--text-secondary)]">
-              12:30 PM, 5:00 PM, 9:00 PM, 11:30 PM IST · Pauses automatically on 7/7
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={remindersEnabled}
-            aria-label={`Enable daily reminders for ${member.name}`}
-            disabled={saving}
-            onClick={handleToggleReminders}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-              remindersEnabled ? 'bg-emerald-500' : 'track-bar'
-            }`}
-          >
-            <span
-              className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                remindersEnabled ? 'translate-x-6' : 'translate-x-1'
-              }`}
-            />
-          </button>
+        <div className="text-xs font-medium text-[var(--text-secondary)]">
+          Automated reminders always active · 12:30 PM, 5:00 PM, 9:00 PM, 11:30 PM IST · Pauses automatically on 7/7
         </div>
       </div>
     </div>
@@ -402,7 +359,7 @@ export default function SettingsView({
           <div className="soft-panel hairline-divide rounded-3xl px-6 py-1">
             {(data.members || []).map((member) => (
               <MemberSettingsRow
-                key={`${member.id}:${member.name}:${member.avatarColor}:${member.hasPin}:${member.email || ''}:${member.remindersEnabled}`}
+                key={`${member.id}:${member.name}:${member.avatarColor}:${member.hasPin}:${member.email || ''}`}
                 member={member}
                 todayKey={todayKey}
                 onSaved={onSaved}
