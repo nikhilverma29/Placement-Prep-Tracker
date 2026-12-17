@@ -198,7 +198,11 @@ export default function App() {
               onClick={() => setTab('today')}
               className="flex items-center gap-2.5 text-left"
             >
-              <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" />
+              <img
+                src="/logo.webp"
+                alt="PrepSquad logo"
+                className="h-7 w-7 rounded-lg bg-white p-0.5 object-contain shadow-xs ring-1 ring-black/10"
+              />
               <span className="text-sm font-bold tracking-tight sm:text-base">
                 {data?.settings?.teamName || 'PrepSquad'}
               </span>
