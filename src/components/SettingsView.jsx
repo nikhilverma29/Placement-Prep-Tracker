@@ -169,16 +169,14 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
               className="clean-input w-full rounded-xl py-2 pr-3.5 pl-9 text-[0.8125rem]"
             />
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => saveProfile()}
-              className="control-chip rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold"
-            >
-              Save email
-            </button>
-          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => saveProfile()}
+            className="control-chip self-start rounded-full px-4 py-2 text-[0.8125rem] font-semibold sm:self-auto"
+          >
+            Save email
+          </button>
         </div>
 
         <div className="text-xs font-medium text-[var(--text-secondary)]">

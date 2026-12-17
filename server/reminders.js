@@ -259,8 +259,6 @@ export function buildReminderEmail({
     remainingCount: remainingItems.length,
   });
 
-  const subject = copy.subject;
-
   const textLines = [];
   textLines.push(copy.heading);
   textLines.push(`Date: ${dateKey} · Progress: ${score.completedCount}/7`);
@@ -351,7 +349,7 @@ export function buildReminderEmail({
 </html>`;
 
   return {
-    subject,
+    subject: copy.subject,
     text: textLines.join('\n'),
     html,
   };
