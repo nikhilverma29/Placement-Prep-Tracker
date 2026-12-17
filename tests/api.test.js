@@ -214,6 +214,10 @@ test('API persists daily logs, itemized entries, projects, and enforces optional
     const m1 = afterRestart.members.find((m) => m.id === 'm1');
     assert.equal(m1.name, 'Aarav');
     assert.equal(afterRestart.logsByMember.m1.dsa_count, 4);
+    const m1HeatmapToday = afterRestart.recentHeatmap.m1.find((c) => c.date === '2026-12-16');
+    assert.equal(m1HeatmapToday.completedCount, 7);
+    assert.equal(m1HeatmapToday.pillarsDone.dsa, true);
+    assert.equal(m1HeatmapToday.pillarsDone.systemDesign, true);
   } finally {
     await ctx.close();
     await fs.rm(tmpDir, { recursive: true, force: true });

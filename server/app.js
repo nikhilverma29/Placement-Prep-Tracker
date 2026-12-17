@@ -315,6 +315,7 @@ export function createApp(db, options = {}) {
           dsaCount: Number(log?.dsa_count) || 0,
           jobsCount: Number(log?.jobs_count) || 0,
           hasAnyActivity: score.hasAnyActivity,
+          pillarsDone: score.pillarsDone,
         });
       }
       recentHeatmap[member.id] = series;

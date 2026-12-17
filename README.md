@@ -17,7 +17,7 @@ A fast, zero-friction daily placement preparation tracker built for **Nikhil**, 
   - **Compact 2-Column Desktop Workspace**: Daily targets (`DSA` and `Job Apply`), `0/7` progress bar, date navigation (with backfilling support), and the 5-pillar hairline checklist (with `Done` badges and subtle green row tints for completed items) fit cleanly on desktop without per-pillar note clutter on the left; sticky live **Squad Today** rail (showing all 3 friends' scores, streaks, and quick switching) plus the single optional **Daily Reflection** textarea on the right.
   - Instant optimistic updates on counters/toggles and debounced auto-save on Daily Reflection.
 - **Squad** (`src/components/SquadBoard.jsx`):
-  - Unified 3-friend weekly leaderboard strip, side-by-side daily breakdown table across all 7 pillars, and a clickable **30-Day Rhythm** dot strip to inspect or backfill any past date.
+  - Unified 3-friend weekly leaderboard strip, side-by-side daily breakdown table across all 7 pillars, and a clickable **30-Day Rhythm** rounded-square heatmap with a fluid shared hover activity card to inspect or backfill any past date.
 - **Projects & Jobs** (`src/components/LogsWorkspace.jsx`):
   - Filterable across all 3 friends (`All 3 Friends` or individual) with a collapsible composer drawer (`New project`, `Add application`, `Add DSA problem`), project progress sliders & status updates (`Planning`, `In Progress`, `Deployed`, `Completed`), job pipeline status updates (`Applied`, `OA`, `Interview`, `Offer`, `Rejected`), and DSA problem history.
 - **Settings** (`src/components/SettingsView.jsx`):
