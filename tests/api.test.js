@@ -3,13 +3,15 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import initSqlJs from 'sql.js';
 import { computeDailyScore, DEFAULT_TARGETS } from '../shared/prepPillars.js';
 import { createApp } from '../server/app.js';
 import { createDatabase } from '../server/db.js';
+import { getZonedDateAndTime, inferReminderSlot } from '../server/reminders.js';
 
-async function startTestServer(dbPath) {
+async function startTestServer(dbPath, appOptions = {}) {
   const db = await createDatabase(dbPath);
-  const app = createApp(db);
+  const app = createApp(db, appOptions);
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
@@ -17,9 +19,11 @@ async function startTestServer(dbPath) {
   const baseUrl = `http://127.0.0.1:${addr.port}`;
   return {
     db,
+    app,
     server,
     baseUrl,
     close: async () => {
+      await app.locals.flushPendingEmails();
       await new Promise((resolve) => server.close(resolve));
       await db.close();
     },
@@ -210,6 +214,259 @@ test('API persists daily logs, itemized entries, projects, and enforces optional
     const m1 = afterRestart.members.find((m) => m.id === 'm1');
     assert.equal(m1.name, 'Aarav');
     assert.equal(afterRestart.logsByMember.m1.dsa_count, 4);
+  } finally {
+    await ctx.close();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('createDatabase idempotently migrates legacy members table without losing data', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prepsquad-migrate-'));
+  const dbPath = path.join(tmpDir, 'legacy.sqlite');
+
+  try {
+    const SQL = await initSqlJs();
+    const legacyDb = new SQL.Database();
+    legacyDb.exec(`
+      CREATE TABLE members (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        avatar_color TEXT NOT NULL,
+        pin_hash TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO members (id, name, avatar_color, pin_hash, sort_order, created_at)
+      VALUES ('m1', 'Nikhil', '#6366f1', NULL, 1, '2026-01-01T00:00:00.000Z');
+    `);
+    await fs.writeFile(dbPath, Buffer.from(legacyDb.export()));
+    legacyDb.close();
+
+    const migrated = await createDatabase(dbPath);
+    try {
+      const cols = migrated.all('PRAGMA table_info(members)').map((c) => c.name);
+      assert.ok(cols.includes('email'));
+      assert.ok(cols.includes('reminders_enabled'));
+      const m1 = migrated.get("SELECT * FROM members WHERE id = 'm1'");
+      assert.equal(m1.name, 'Nikhil');
+      assert.equal(m1.email, '');
+      assert.equal(m1.reminders_enabled, 1);
+      const reminderTable = migrated.get(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reminder_sends'"
+      );
+      assert.ok(reminderTable);
+    } finally {
+      await migrated.close();
+    }
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Email reminders, 7/7 immediate celebration, deduplication, and privacy isolation', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prepsquad-reminders-'));
+  const dbPath = path.join(tmpDir, 'tracker.sqlite');
+  const sentEmails = [];
+
+  // Fixed instant: 2026-12-17 12:32 IST (07:02 UTC)
+  let currentNow = new Date('2026-12-17T07:02:00.000Z');
+  const { dateKey: istToday, timeKey: istTime } = getZonedDateAndTime(currentNow, 'Asia/Kolkata');
+  assert.equal(istToday, '2026-12-17');
+  assert.equal(istTime, '12:32');
+  assert.equal(inferReminderSlot(istTime), '12:30');
+
+  const ctx = await startTestServer(dbPath, {
+    nowFn: () => currentNow,
+    reminderSecret: 'super-secret-cron-key',
+    timeZone: 'Asia/Kolkata',
+    appUrl: 'https://placement-prep-tracker-production.up.railway.app',
+    sendEmail: async (payload) => {
+      sentEmails.push(payload);
+      return { ok: true };
+    },
+  });
+
+  try {
+    // 1. Validate email format and configure PIN + email + remindersEnabled
+    const badEmailRes = await fetch(`${ctx.baseUrl}/api/members/m1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'not-an-email' }),
+    });
+    assert.equal(badEmailRes.status, 400);
+
+    const m1Update = await fetch(`${ctx.baseUrl}/api/members/m1`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'Nikhil@Example.com',
+        remindersEnabled: true,
+        pinAction: 'set',
+        newPin: '1234',
+      }),
+    });
+    assert.equal(m1Update.status, 200);
+    const { token: m1Token, member: m1Member } = await m1Update.json();
+    assert.equal(m1Member.email, 'nikhil@example.com');
+    assert.equal(m1Member.remindersEnabled, true);
+
+    // m2 has email and reminders enabled; m3 has email but reminders disabled
+    await fetch(`${ctx.baseUrl}/api/members/m2`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'rohit@example.com', remindersEnabled: true }),
+    });
+    await fetch(`${ctx.baseUrl}/api/members/m3`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'aman@example.com', remindersEnabled: false }),
+    });
+
+    // 2. Test-reminder endpoint requires PIN auth and does NOT pollute reminder_sends
+    const unauthTestRes = await fetch(`${ctx.baseUrl}/api/members/m1/test-reminder`, {
+      method: 'POST',
+    });
+    assert.equal(unauthTestRes.status, 401);
+
+    const testRes = await fetch(`${ctx.baseUrl}/api/members/m1/test-reminder`, {
+      method: 'POST',
+      headers: { 'x-member-token': m1Token },
+    });
+    assert.equal(testRes.status, 200);
+    const testJson = await testRes.json();
+    assert.equal(testJson.sent, true);
+    assert.equal(testJson.to, 'nikhil@example.com');
+    assert.equal(sentEmails.length, 1);
+    assert.ok(sentEmails[0].subject.startsWith('[Test] '));
+    assert.equal(sentEmails[0].text.includes('Rohit'), false);
+    assert.equal(sentEmails[0].text.includes('Aman'), false);
+
+    // 3. Cron run auth checks
+    const noSecretRes = await fetch(`${ctx.baseUrl}/api/reminders/run`, { method: 'POST' });
+    assert.equal(noSecretRes.status, 401);
+
+    const wrongSecretRes = await fetch(`${ctx.baseUrl}/api/reminders/run`, {
+      method: 'POST',
+      headers: { 'x-reminder-secret': 'wrong' },
+    });
+    assert.equal(wrongSecretRes.status, 401);
+
+    // Partial progress for m1 so email shows remaining + done items
+    await fetch(`${ctx.baseUrl}/api/logs/m1/${istToday}?today=${istToday}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-member-token': m1Token },
+      body: JSON.stringify({ dsa_count: 1, jobs_count: 4, projects_done: 1 }),
+    });
+
+    // 4. Run inferred 12:30 slot via Bearer token
+    const run1Res = await fetch(`${ctx.baseUrl}/api/reminders/run`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer super-secret-cron-key' },
+    });
+    assert.equal(run1Res.status, 200);
+    const run1 = await run1Res.json();
+    assert.equal(run1.slot, '12:30');
+    assert.deepEqual(
+      run1.results.map((r) => [r.memberId, r.status, r.reason || r.slot]),
+      [
+        ['m1', 'sent', '12:30'],
+        ['m2', 'sent', '12:30'],
+        ['m3', 'skipped', 'reminders_disabled'],
+      ]
+    );
+
+    const m1Midday = sentEmails[1];
+    assert.equal(m1Midday.to, 'nikhil@example.com');
+    assert.ok(m1Midday.text.includes('DSA: 1/3 solved (2 left)'));
+    assert.ok(m1Midday.text.includes('Job Apply: 4/10 sent (6 left)'));
+    assert.ok(m1Midday.text.includes('Projects: Done'));
+    // Privacy isolation: never mentions other friends
+    assert.equal(m1Midday.text.includes('Rohit'), false);
+    assert.equal(m1Midday.text.includes('Aman'), false);
+    assert.equal(m1Midday.html.includes('Rohit'), false);
+    assert.equal(m1Midday.html.includes('Aman'), false);
+
+    // 5. Repeat call for same slot deduplicates
+    const run1Dup = await (
+      await fetch(`${ctx.baseUrl}/api/reminders/run`, {
+        method: 'POST',
+        headers: { 'x-reminder-secret': 'super-secret-cron-key' },
+      })
+    ).json();
+    assert.equal(run1Dup.results[0].status, 'skipped');
+    assert.equal(run1Dup.results[0].reason, 'already_sent_slot');
+    assert.equal(run1Dup.results[1].status, 'skipped');
+    assert.equal(run1Dup.results[1].reason, 'already_sent_slot');
+
+    // 6. m1 completes 7/7 -> immediate congrats_7_7 email sent once
+    const beforeCongratsCount = sentEmails.length;
+    await fetch(`${ctx.baseUrl}/api/logs/m1/${istToday}?today=${istToday}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-member-token': m1Token },
+      body: JSON.stringify({
+        dsa_count: 3,
+        jobs_count: 10,
+        projects_done: 1,
+        aptitude_done: 1,
+        communication_done: 1,
+        core_done: 1,
+        system_design_done: 1,
+      }),
+    });
+    await ctx.app.locals.flushPendingEmails();
+    assert.equal(sentEmails.length, beforeCongratsCount + 1);
+    const congratsMail = sentEmails.at(-1);
+    assert.equal(congratsMail.to, 'nikhil@example.com');
+    assert.ok(congratsMail.subject.includes('7/7'));
+    assert.equal(congratsMail.text.includes('Rohit'), false);
+    assert.equal(congratsMail.text.includes('Aman'), false);
+
+    // Unchecking and re-checking does NOT re-send congrats_7_7
+    await fetch(`${ctx.baseUrl}/api/logs/m1/${istToday}?today=${istToday}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-member-token': m1Token },
+      body: JSON.stringify({ system_design_done: 0 }),
+    });
+    await fetch(`${ctx.baseUrl}/api/logs/m1/${istToday}?today=${istToday}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-member-token': m1Token },
+      body: JSON.stringify({ system_design_done: 1 }),
+    });
+    await ctx.app.locals.flushPendingEmails();
+    assert.equal(sentEmails.length, beforeCongratsCount + 1);
+
+    // 7. Later slot (17:00) skips m1 (already_completed_today) and sends 17:00 to m2
+    const run2Res = await fetch(`${ctx.baseUrl}/api/reminders/run?slot=17:00`, {
+      method: 'POST',
+      headers: { 'x-reminder-secret': 'super-secret-cron-key' },
+    });
+    assert.equal(run2Res.status, 200);
+    const run2 = await run2Res.json();
+    assert.deepEqual(
+      run2.results.map((r) => [r.memberId, r.status, r.reason || r.slot]),
+      [
+        ['m1', 'skipped', 'already_completed_today'],
+        ['m2', 'sent', '17:00'],
+        ['m3', 'skipped', 'reminders_disabled'],
+      ]
+    );
+    assert.equal(sentEmails.at(-1).to, 'rohit@example.com');
+    assert.ok(sentEmails.at(-1).subject.includes('5 PM'));
+    assert.equal(sentEmails.at(-1).text.includes('Nikhil'), false);
+
+    // 8. Export never leaks reminder or webhook secrets
+    const exportText = await (await fetch(`${ctx.baseUrl}/api/export`)).text();
+    assert.equal(exportText.includes('super-secret-cron-key'), false);
+    assert.equal(exportText.includes('EMAIL_WEBHOOK_SECRET'), false);
+
+    // 9. Missing REMINDER_SECRET returns 503
+    const ctxNoSecret = await startTestServer(dbPath, { reminderSecret: '' });
+    try {
+      const res503 = await fetch(`${ctxNoSecret.baseUrl}/api/reminders/run`, { method: 'POST' });
+      assert.equal(res503.status, 503);
+    } finally {
+      await ctxNoSecret.close();
+    }
   } finally {
     await ctx.close();
     await fs.rm(tmpDir, { recursive: true, force: true });

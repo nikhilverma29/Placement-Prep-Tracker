@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Lock, Unlock } from 'lucide-react';
+import { Download, Lock, Mail, Send, Unlock } from 'lucide-react';
 import { api, getMemberToken, setMemberToken } from '../lib/api.js';
 
 const AVATAR_COLORS = [
@@ -15,21 +15,30 @@ const AVATAR_COLORS = [
 function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify }) {
   const [name, setName] = useState(member.name);
   const [avatarColor, setAvatarColor] = useState(member.avatarColor);
+  const [email, setEmail] = useState(member.email || '');
+  const [remindersEnabled, setRemindersEnabled] = useState(
+    member.remindersEnabled !== undefined ? member.remindersEnabled : true
+  );
   const [newPin, setNewPin] = useState('');
   const [saving, setSaving] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
 
   const isUnlocked = !member.hasPin || Boolean(getMemberToken(member.id));
 
   async function saveProfile(extra = {}) {
     if (!isUnlocked) {
       onRequestUnlock(member);
-      return;
+      return false;
     }
     setSaving(true);
     try {
+      const nextRemindersEnabled =
+        extra.remindersEnabled !== undefined ? extra.remindersEnabled : remindersEnabled;
       const res = await api.updateMember(member.id, {
         name,
         avatarColor,
+        email,
+        remindersEnabled: nextRemindersEnabled,
         today: todayKey,
         ...extra,
       });
@@ -41,14 +50,59 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
       setNewPin('');
       notify(`Updated ${res.member.name}`);
       onSaved();
+      return true;
     } catch (err) {
       if (err.code === 'PIN_REQUIRED') {
         onRequestUnlock(member);
       } else {
         notify(err.message || 'Failed to update profile', 'error');
       }
+      return false;
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleToggleReminders() {
+    if (!isUnlocked) {
+      onRequestUnlock(member);
+      return;
+    }
+    const nextVal = !remindersEnabled;
+    setRemindersEnabled(nextVal);
+    const ok = await saveProfile({ remindersEnabled: nextVal });
+    if (!ok) {
+      setRemindersEnabled(!nextVal);
+    }
+  }
+
+  async function handleSendTest() {
+    if (!isUnlocked) {
+      onRequestUnlock(member);
+      return;
+    }
+    const trimmedEmail = email.trim().toLowerCase();
+    if (!trimmedEmail) {
+      notify('Enter an email address first', 'error');
+      return;
+    }
+
+    setTestingEmail(true);
+    try {
+      if (trimmedEmail !== (member.email || '')) {
+        const saved = await saveProfile({ email: trimmedEmail });
+        if (!saved) return;
+      }
+      const res = await api.sendTestReminder(member.id);
+      notify(`Test email sent to ${res.to}`);
+    } catch (err) {
+      if (err.code === 'PIN_REQUIRED') {
+        onRequestUnlock(member);
+      } else {
+        notify(err.message || 'Failed to send test email', 'error');
+      }
+    } finally {
+      setTestingEmail(false);
     }
   }
 
@@ -150,6 +204,70 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
           )}
         </div>
       </div>
+
+      {/* Email & Automated Daily Reminders */}
+      <div className="tinted-panel space-y-3 rounded-2xl p-3.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+            <input
+              type="email"
+              maxLength={254}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email for daily reminders (e.g. name@gmail.com)"
+              className="clean-input w-full rounded-xl py-2 pr-3.5 pl-9 text-[0.8125rem]"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => saveProfile()}
+              className="control-chip rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold"
+            >
+              Save email
+            </button>
+            <button
+              type="button"
+              disabled={testingEmail || saving || !email.trim()}
+              onClick={handleSendTest}
+              className="control-chip inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold text-[var(--text-primary)]"
+            >
+              <Send className="h-3.5 w-3.5" />
+              {testingEmail ? 'Sending...' : 'Send test email'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[0.8125rem] font-semibold text-[var(--text-primary)]">
+              Enable daily reminders
+            </div>
+            <div className="text-xs text-[var(--text-secondary)]">
+              12:30 PM, 5:00 PM, 9:00 PM, 11:30 PM IST · Pauses automatically on 7/7
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={remindersEnabled}
+            aria-label={`Enable daily reminders for ${member.name}`}
+            disabled={saving}
+            onClick={handleToggleReminders}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+              remindersEnabled ? 'bg-emerald-500' : 'track-bar'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                remindersEnabled ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -189,7 +307,7 @@ export default function SettingsView({
       <div>
         <h2 className="text-2xl font-extrabold tracking-[-0.03em] sm:text-3xl">Settings</h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          Customize daily targets, friend profiles, optional PIN locks, and data backups
+          Customize daily targets, friend profiles, email reminders, optional PIN locks, and data backups
         </p>
       </div>
 
@@ -279,12 +397,12 @@ export default function SettingsView({
         {/* Friends Profiles */}
         <section className="space-y-3 lg:col-span-7">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-            Profiles &amp; Optional PINs
+            Profiles, Reminders &amp; PINs
           </h3>
           <div className="soft-panel hairline-divide rounded-3xl px-6 py-1">
             {(data.members || []).map((member) => (
               <MemberSettingsRow
-                key={`${member.id}:${member.name}:${member.avatarColor}:${member.hasPin}`}
+                key={`${member.id}:${member.name}:${member.avatarColor}:${member.hasPin}:${member.email || ''}:${member.remindersEnabled}`}
                 member={member}
                 todayKey={todayKey}
                 onSaved={onSaved}

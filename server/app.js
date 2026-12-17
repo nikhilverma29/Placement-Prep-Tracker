@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import {
   computeDailyScore,
@@ -11,6 +12,16 @@ import {
   shiftDateKey,
 } from '../shared/prepPillars.js';
 import { hashPin, isValidPin, signMemberToken, verifyMemberToken, verifyPin } from './auth.js';
+import {
+  buildReminderEmail,
+  CONGRATS_SLOT,
+  getReminderEnv,
+  getZonedDateAndTime,
+  inferReminderSlot,
+  isValidEmailFormat,
+  REMINDER_SLOTS,
+  sendViaWebhook,
+} from './reminders.js';
 
 function clampInt(value, min, max, fallback = 0) {
   const num = Number.parseInt(value, 10);
@@ -35,9 +46,46 @@ function localTodayKey() {
   return `${y}-${m}-${d}`;
 }
 
-export function createApp(db) {
+function secretsMatch(provided, expected) {
+  if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) return false;
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function createApp(db, options = {}) {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  const nowFn = typeof options.nowFn === 'function' ? options.nowFn : () => new Date();
+  const customSendEmail = typeof options.sendEmail === 'function' ? options.sendEmail : null;
+  const pendingDeliveries = new Set();
+  app.locals.flushPendingEmails = () => Promise.allSettled(Array.from(pendingDeliveries));
+
+  function getEnvConfig() {
+    return getReminderEnv({
+      webhookUrl: options.webhookUrl,
+      webhookSecret: options.webhookSecret,
+      appUrl: options.appUrl,
+      timeZone: options.timeZone,
+    });
+  }
+
+  function getReminderSecret() {
+    return options.reminderSecret ?? process.env.REMINDER_SECRET ?? '';
+  }
+
+  function isMailerConfigured() {
+    return Boolean(customSendEmail || getEnvConfig().webhookUrl);
+  }
+
+  async function deliverEmail(emailPayload) {
+    if (customSendEmail) {
+      return customSendEmail(emailPayload);
+    }
+    return sendViaWebhook(emailPayload, getEnvConfig());
+  }
 
   function getSettingsMap() {
     const rows = db.all('SELECT key, value FROM settings');
@@ -136,9 +184,67 @@ export function createApp(db) {
       name: m.name,
       avatarColor: m.avatar_color,
       hasPin: Boolean(m.pin_hash),
+      email: m.email || '',
+      remindersEnabled: Boolean(m.reminders_enabled),
       sortOrder: m.sort_order,
       ...computeMemberStats(m.id, targets, todayKey),
     }));
+  }
+
+  async function maybeTriggerCongrats(memberId, logDate, savedLog, settings) {
+    if (!isMailerConfigured()) return;
+
+    const env = getEnvConfig();
+    const { dateKey: reminderToday } = getZonedDateAndTime(nowFn(), env.timeZone);
+    if (logDate !== reminderToday) return;
+
+    const member = db.get('SELECT * FROM members WHERE id = ?', [memberId]);
+    if (!member || !isValidEmailFormat(member.email) || !member.reminders_enabled) return;
+
+    const score = computeDailyScore(savedLog, settings);
+    if (score.completedCount !== 7) return;
+
+    const alreadySent = db.get(
+      'SELECT id FROM reminder_sends WHERE member_id = ? AND log_date = ? AND slot = ?',
+      [member.id, logDate, CONGRATS_SLOT]
+    );
+    if (alreadySent) return;
+
+    const sentAt = nowFn().toISOString();
+    db.run(
+      'INSERT OR IGNORE INTO reminder_sends (member_id, log_date, slot, sent_at) VALUES (?, ?, ?, ?)',
+      [member.id, logDate, CONGRATS_SLOT, sentAt]
+    );
+    await db.persist();
+
+    const stats = computeMemberStats(member.id, settings, logDate);
+    const emailContent = buildReminderEmail({
+      memberName: member.name,
+      streak: stats.streak,
+      log: savedLog,
+      settings,
+      dateKey: logDate,
+      slot: CONGRATS_SLOT,
+      appUrl: env.appUrl,
+    });
+
+    const delivery = deliverEmail({
+      to: member.email,
+      ...emailContent,
+    })
+      .catch(async (err) => {
+        console.error(`Failed to send 7/7 congrats email to ${member.id}:`, err);
+        db.run(
+          'DELETE FROM reminder_sends WHERE member_id = ? AND log_date = ? AND slot = ?',
+          [member.id, logDate, CONGRATS_SLOT]
+        );
+        await db.persist();
+      })
+      .finally(() => {
+        pendingDeliveries.delete(delivery);
+      });
+
+    pendingDeliveries.add(delivery);
   }
 
   function requireMemberAuth(req, res, memberId) {
@@ -269,12 +375,23 @@ export function createApp(db) {
       nextPinHash = null;
     }
 
-    db.run('UPDATE members SET name = ?, avatar_color = ?, pin_hash = ? WHERE id = ?', [
-      nextName,
-      nextColor,
-      nextPinHash,
-      member.id,
-    ]);
+    let nextEmail = member.email || '';
+    if (req.body?.email !== undefined) {
+      nextEmail = cleanText(req.body.email, 254).toLowerCase();
+      if (nextEmail && !isValidEmailFormat(nextEmail)) {
+        return res.status(400).json({ error: 'Please enter a valid email address' });
+      }
+    }
+
+    const nextRemindersEnabled =
+      req.body?.remindersEnabled !== undefined
+        ? cleanBoolInt(req.body.remindersEnabled)
+        : member.reminders_enabled;
+
+    db.run(
+      'UPDATE members SET name = ?, avatar_color = ?, pin_hash = ?, email = ?, reminders_enabled = ? WHERE id = ?',
+      [nextName, nextColor, nextPinHash, nextEmail, nextRemindersEnabled, member.id]
+    );
     await db.persist();
 
     const updated = db.get('SELECT * FROM members WHERE id = ?', [member.id]);
@@ -288,6 +405,8 @@ export function createApp(db) {
         name: updated.name,
         avatarColor: updated.avatar_color,
         hasPin: Boolean(updated.pin_hash),
+        email: updated.email || '',
+        remindersEnabled: Boolean(updated.reminders_enabled),
         sortOrder: updated.sort_order,
         ...computeMemberStats(updated.id, settings, todayKey),
       },
@@ -477,6 +596,8 @@ export function createApp(db) {
     const settings = getPublicSettings();
     const stats = computeMemberStats(memberId, settings, todayKey);
 
+    await maybeTriggerCongrats(memberId, date, saved, settings);
+
     res.json({ log: saved, stats });
   });
 
@@ -557,6 +678,8 @@ export function createApp(db) {
     const log =
       db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [memberId, date]) ||
       emptyDailyLog(memberId, date);
+
+    await maybeTriggerCongrats(memberId, date, log, getPublicSettings());
 
     res.status(201).json({ entry, log });
   });
@@ -653,6 +776,8 @@ export function createApp(db) {
     const log =
       db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [memberId, date]) ||
       emptyDailyLog(memberId, date);
+
+    await maybeTriggerCongrats(memberId, date, log, getPublicSettings());
 
     res.status(201).json({ entry, log });
   });
@@ -776,14 +901,217 @@ export function createApp(db) {
     res.json({ deleted: true, id });
   });
 
+  app.post('/api/members/:id/test-reminder', async (req, res) => {
+    const member = requireMemberAuth(req, res, req.params.id);
+    if (!member) return;
+
+    if (!isValidEmailFormat(member.email)) {
+      return res.status(400).json({ error: 'Save a valid email address for this profile first' });
+    }
+    if (!isMailerConfigured()) {
+      return res.status(503).json({ error: 'EMAIL_WEBHOOK_URL is not configured on the server' });
+    }
+
+    const env = getEnvConfig();
+    const { dateKey, timeKey } = getZonedDateAndTime(nowFn(), env.timeZone);
+    const settings = getPublicSettings();
+    const log =
+      db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [member.id, dateKey]) ||
+      emptyDailyLog(member.id, dateKey);
+    const score = computeDailyScore(log, settings);
+    const stats = computeMemberStats(member.id, settings, dateKey);
+    const slot = score.completedCount === 7 ? CONGRATS_SLOT : inferReminderSlot(timeKey);
+
+    const emailContent = buildReminderEmail({
+      memberName: member.name,
+      streak: stats.streak,
+      log,
+      settings,
+      dateKey,
+      slot,
+      appUrl: env.appUrl,
+      isTest: true,
+    });
+
+    try {
+      await deliverEmail({
+        to: member.email,
+        ...emailContent,
+      });
+      return res.json({ sent: true, to: member.email, date: dateKey, slot });
+    } catch (err) {
+      return res.status(502).json({ error: err.message || 'Failed to send test email' });
+    }
+  });
+
+  app.post('/api/reminders/run', async (req, res) => {
+    const expectedSecret = getReminderSecret();
+    if (!expectedSecret) {
+      return res.status(503).json({ error: 'REMINDER_SECRET is not configured' });
+    }
+
+    const headerSecret = req.get('x-reminder-secret') || '';
+    const authHeader = req.get('authorization') || '';
+    const bearerSecret = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const providedSecret = headerSecret || bearerSecret;
+
+    if (!secretsMatch(providedSecret, expectedSecret)) {
+      return res.status(401).json({ error: 'Invalid reminder secret' });
+    }
+
+    if (!isMailerConfigured()) {
+      return res.status(503).json({ error: 'EMAIL_WEBHOOK_URL is not configured' });
+    }
+
+    const env = getEnvConfig();
+    const { dateKey, timeKey } = getZonedDateAndTime(nowFn(), env.timeZone);
+
+    const requestedSlot =
+      typeof req.body?.slot === 'string' && req.body.slot.trim()
+        ? req.body.slot.trim()
+        : typeof req.query?.slot === 'string' && req.query.slot.trim()
+          ? req.query.slot.trim()
+          : '';
+
+    if (requestedSlot && !REMINDER_SLOTS.includes(requestedSlot)) {
+      return res.status(400).json({
+        error: `Invalid slot. Expected one of: ${REMINDER_SLOTS.join(', ')}`,
+      });
+    }
+
+    const slot = requestedSlot || inferReminderSlot(timeKey);
+    const settings = getPublicSettings();
+    const members = db.all('SELECT * FROM members ORDER BY sort_order ASC, created_at ASC');
+    const results = [];
+
+    for (const member of members) {
+      if (!isValidEmailFormat(member.email)) {
+        results.push({ memberId: member.id, name: member.name, status: 'skipped', reason: 'no_email' });
+        continue;
+      }
+      if (!member.reminders_enabled) {
+        results.push({
+          memberId: member.id,
+          name: member.name,
+          status: 'skipped',
+          reason: 'reminders_disabled',
+        });
+        continue;
+      }
+
+      const log =
+        db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [
+          member.id,
+          dateKey,
+        ]) || emptyDailyLog(member.id, dateKey);
+      const score = computeDailyScore(log, settings);
+      const stats = computeMemberStats(member.id, settings, dateKey);
+
+      const sentRows = db.all(
+        'SELECT slot FROM reminder_sends WHERE member_id = ? AND log_date = ?',
+        [member.id, dateKey]
+      );
+      const sentSet = new Set(sentRows.map((r) => r.slot));
+
+      if (sentSet.has(CONGRATS_SLOT)) {
+        results.push({
+          memberId: member.id,
+          name: member.name,
+          status: 'skipped',
+          reason: 'already_completed_today',
+        });
+        continue;
+      }
+
+      if (score.completedCount === 7) {
+        const congratsEmail = buildReminderEmail({
+          memberName: member.name,
+          streak: stats.streak,
+          log,
+          settings,
+          dateKey,
+          slot: CONGRATS_SLOT,
+          appUrl: env.appUrl,
+        });
+        try {
+          await deliverEmail({ to: member.email, ...congratsEmail });
+          db.run(
+            'INSERT OR IGNORE INTO reminder_sends (member_id, log_date, slot, sent_at) VALUES (?, ?, ?, ?)',
+            [member.id, dateKey, CONGRATS_SLOT, nowFn().toISOString()]
+          );
+          await db.persist();
+          results.push({
+            memberId: member.id,
+            name: member.name,
+            status: 'sent',
+            slot: CONGRATS_SLOT,
+          });
+        } catch (err) {
+          results.push({
+            memberId: member.id,
+            name: member.name,
+            status: 'error',
+            slot: CONGRATS_SLOT,
+            error: err.message,
+          });
+        }
+        continue;
+      }
+
+      if (sentSet.has(slot)) {
+        results.push({
+          memberId: member.id,
+          name: member.name,
+          status: 'skipped',
+          reason: 'already_sent_slot',
+        });
+        continue;
+      }
+
+      const reminderEmail = buildReminderEmail({
+        memberName: member.name,
+        streak: stats.streak,
+        log,
+        settings,
+        dateKey,
+        slot,
+        appUrl: env.appUrl,
+      });
+
+      try {
+        await deliverEmail({ to: member.email, ...reminderEmail });
+        db.run(
+          'INSERT OR IGNORE INTO reminder_sends (member_id, log_date, slot, sent_at) VALUES (?, ?, ?, ?)',
+          [member.id, dateKey, slot, nowFn().toISOString()]
+        );
+        await db.persist();
+        results.push({ memberId: member.id, name: member.name, status: 'sent', slot });
+      } catch (err) {
+        results.push({
+          memberId: member.id,
+          name: member.name,
+          status: 'error',
+          slot,
+          error: err.message,
+        });
+      }
+    }
+
+    return res.json({ date: dateKey, slot, results });
+  });
+
   app.get('/api/export', (_req, res) => {
     const settings = getPublicSettings();
     const members = db
-      .all('SELECT id, name, avatar_color, sort_order, created_at FROM members ORDER BY sort_order ASC')
+      .all(
+        'SELECT id, name, avatar_color, email, reminders_enabled, sort_order, created_at FROM members ORDER BY sort_order ASC'
+      )
       .map((m) => ({
         id: m.id,
         name: m.name,
         avatarColor: m.avatar_color,
+        email: m.email || '',
+        remindersEnabled: Boolean(m.reminders_enabled),
         sortOrder: m.sort_order,
         createdAt: m.created_at,
       }));

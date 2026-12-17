@@ -87,6 +87,13 @@ export const api = {
     });
   },
 
+  sendTestReminder(memberId) {
+    return request(`/api/members/${memberId}/test-reminder`, {
+      method: 'POST',
+      memberId,
+    });
+  },
+
   updateSettings(data) {
     return request('/api/settings', {
       method: 'PATCH',

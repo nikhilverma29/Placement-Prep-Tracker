@@ -21,7 +21,18 @@ A fast, zero-friction daily placement preparation tracker built for **Nikhil**, 
 - **Projects & Jobs** (`src/components/LogsWorkspace.jsx`):
   - Filterable across all 3 friends (`All 3 Friends` or individual) with a collapsible composer drawer (`New project`, `Add application`, `Add DSA problem`), project progress sliders & status updates (`Planning`, `In Progress`, `Deployed`, `Completed`), job pipeline status updates (`Applied`, `OA`, `Interview`, `Offer`, `Rejected`), and DSA problem history.
 - **Settings** (`src/components/SettingsView.jsx`):
-  - 2-column layout for squad targets (`Squad Name`, `Daily DSA Goal`, `Daily Job Apply Minimum`), 1-click full JSON backup download (`/api/export`), and per-friend display names, accent colors, and optional 4-digit PIN locks (`src/components/PinModal.jsx`).
+  - 2-column layout for squad targets (`Squad Name`, `Daily DSA Goal`, `Daily Job Apply Minimum`), 1-click full JSON backup download (`/api/export`), and per-friend display names, accent colors, email reminder settings (email input, enable/disable toggle, and 1-click **Send test email**), and optional 4-digit PIN locks (`src/components/PinModal.jsx`).
+
+## Automated Daily Email Reminders & `7/7` Celebration
+- **Personal-Only Emails**: Each member receives only their own remaining/completed pillars and streak—never other friends' names, counts, or progress.
+- **4 Daily Slots (`Asia/Kolkata`)**: `12:30` (Midday Check-in), `17:00` (5 PM Push), `21:00` (9 PM Wrap-Up), and `23:30` (11:30 PM Last Call), triggered via `POST /api/reminders/run`.
+- **Immediate `7/7` Celebration & Pause**: Hitting `7/7` for today immediately sends a `congrats_7_7` email once and skips all remaining reminder slots for the rest of that day. Deduplicated in SQLite (`reminder_sends`).
+- **Environment Variables**:
+  - `EMAIL_WEBHOOK_URL` — Google Apps Script Web App HTTPS URL (receives `{ secret, to, subject, text, html, senderName }`)
+  - `EMAIL_WEBHOOK_SECRET` — Shared secret validated by your Apps Script webhook
+  - `REMINDER_SECRET` — Secret required via `x-reminder-secret` or `Authorization: Bearer <secret>` when triggering `POST /api/reminders/run`
+  - `APP_URL` — Public tracker URL included in email CTAs (defaults to the Railway URL)
+  - `REMINDER_TIMEZONE` — IANA timezone for slots and today check (defaults to `Asia/Kolkata`)
 
 ## Security & Sync Model
 - All 3 friends can view each other's progress freely.
@@ -35,10 +46,11 @@ A fast, zero-friction daily placement preparation tracker built for **Nikhil**, 
 
 ```text
 server/
-  app.js          # REST API (/api/bootstrap, /api/logs, /api/dsa, /api/jobs, /api/projects, /api/members, /api/settings, /api/export)
+  app.js          # REST API (/api/bootstrap, /api/logs, /api/dsa, /api/jobs, /api/projects, /api/members, /api/reminders/run, /api/settings, /api/export)
   auth.js         # scrypt PIN hashing + HMAC token verification
-  db.js           # sql.js SQLite schema, initial seeding (Nikhil, Rohit, Aman), atomic file persistence
+  db.js           # sql.js SQLite schema, idempotent migrations, initial seeding, atomic file persistence
   index.js        # HTTP server + static serving for dist/
+  reminders.js    # Webhook mailer, IST timezone slot inference, and personal reminder/celebration templates
 shared/
   prepPillars.js  # Shared 7-pillar definitions, targets, date helpers, and daily score calculation
 src/
@@ -54,7 +66,7 @@ src/
     SettingsView.jsx
     PinModal.jsx
 tests/
-  api.test.js     # Automated scoring, SQLite persistence, PIN auth, and export tests
+  api.test.js     # Automated scoring, SQLite persistence/migrations, PIN auth, export, and reminder tests
 ```
 
 ## Running Locally

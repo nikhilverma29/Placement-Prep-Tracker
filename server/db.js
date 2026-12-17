@@ -91,6 +91,8 @@ export async function createDatabase(dbPath = resolveDefaultDbPath()) {
         name TEXT NOT NULL,
         avatar_color TEXT NOT NULL,
         pin_hash TEXT,
+        email TEXT NOT NULL DEFAULT '',
+        reminders_enabled INTEGER NOT NULL DEFAULT 1,
         sort_order INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
       );
@@ -170,7 +172,28 @@ export async function createDatabase(dbPath = resolveDefaultDbPath()) {
         updated_at TEXT NOT NULL,
         FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS reminder_sends (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        member_id TEXT NOT NULL,
+        log_date TEXT NOT NULL,
+        slot TEXT NOT NULL,
+        sent_at TEXT NOT NULL,
+        UNIQUE(member_id, log_date, slot),
+        FOREIGN KEY (member_id) REFERENCES members(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_reminder_sends_member_date ON reminder_sends(member_id, log_date);
     `);
+
+    // Idempotent column migrations for existing databases
+    const memberColumns = new Set(all('PRAGMA table_info(members)').map((col) => col.name));
+    if (!memberColumns.has('email')) {
+      db.exec("ALTER TABLE members ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+    }
+    if (!memberColumns.has('reminders_enabled')) {
+      db.exec('ALTER TABLE members ADD COLUMN reminders_enabled INTEGER NOT NULL DEFAULT 1');
+    }
 
     const defaultSettings = {
       auth_secret: crypto.randomBytes(32).toString('hex'),
