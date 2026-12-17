@@ -57,17 +57,18 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
   }
 
   return (
-    <div className="space-y-4 py-6">
+    <div className="space-y-3.5 py-5">
+      {/* Header Row: Indicator, Name, PIN Status, Color Swatches */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <span
-            className="h-3.5 w-3.5 rounded-full"
+            className="h-3.5 w-3.5 shrink-0 rounded-full"
             style={{ backgroundColor: avatarColor }}
           />
           <span className="text-[0.9375rem] font-bold text-[var(--text-primary)]">{member.name}</span>
           {member.hasPin && (
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                 isUnlocked
                   ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
                   : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
@@ -104,61 +105,29 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
         </div>
       </div>
 
+      {/* Name + Email Row */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-center">
-        <div className="flex gap-2 sm:col-span-6">
+        <div className="flex min-w-0 items-center gap-2 sm:col-span-5">
           <input
             type="text"
             maxLength={30}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Name"
-            className="clean-input flex-1 rounded-xl px-3.5 py-2 text-[0.8125rem] font-medium"
+            className="clean-input min-w-0 flex-1 rounded-xl px-3.5 py-2 text-[0.8125rem] font-medium"
           />
           <button
             type="button"
             disabled={saving}
             onClick={() => saveProfile()}
-            className="rounded-full bg-[var(--text-primary)] px-4 py-2 text-[0.8125rem] font-semibold text-[var(--bg-app)] transition hover:opacity-90"
+            className="shrink-0 whitespace-nowrap rounded-full bg-[var(--text-primary)] px-4 py-2 text-[0.8125rem] font-semibold text-[var(--bg-app)] transition hover:opacity-90"
           >
             Save
           </button>
         </div>
 
-        <div className="flex items-center gap-2 sm:col-span-6">
-          <input
-            type="password"
-            inputMode="numeric"
-            maxLength={4}
-            value={newPin}
-            onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-            placeholder={member.hasPin ? 'Change 4-digit PIN' : 'Optional 4-digit PIN'}
-            className="clean-input font-mono-num flex-1 rounded-xl px-3.5 py-2 text-[0.8125rem]"
-          />
-          <button
-            type="button"
-            disabled={saving || newPin.length !== 4}
-            onClick={() => saveProfile({ pinAction: 'set', newPin })}
-            className="control-chip rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold"
-          >
-            {member.hasPin ? 'Update PIN' : 'Set PIN'}
-          </button>
-          {member.hasPin && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => saveProfile({ pinAction: 'remove' })}
-              className="rounded-full px-3 py-2 text-[0.8125rem] font-semibold text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
-            >
-              Remove
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Email & Automated Daily Reminders */}
-      <div className="tinted-panel space-y-3 rounded-2xl p-3.5">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
+        <div className="flex min-w-0 items-center gap-2 sm:col-span-7">
+          <div className="relative min-w-0 flex-1">
             <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="email"
@@ -173,15 +142,42 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
             type="button"
             disabled={saving}
             onClick={() => saveProfile()}
-            className="control-chip self-start rounded-full px-4 py-2 text-[0.8125rem] font-semibold sm:self-auto"
+            className="control-chip shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-[0.8125rem] font-semibold"
           >
             Save email
           </button>
         </div>
+      </div>
 
-        <div className="text-xs font-medium text-[var(--text-secondary)]">
-          Automated reminders always active · 12:30 PM, 5:00 PM, 9:00 PM, 11:30 PM IST · Pauses automatically on 7/7
-        </div>
+      {/* Compact Inline PIN Row */}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="password"
+          inputMode="numeric"
+          maxLength={4}
+          value={newPin}
+          onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+          placeholder={member.hasPin ? 'Change 4-digit PIN' : 'Optional 4-digit PIN'}
+          className="clean-input font-mono-num min-w-0 flex-1 rounded-xl px-3.5 py-2 text-[0.8125rem] sm:max-w-52"
+        />
+        <button
+          type="button"
+          disabled={saving || newPin.length !== 4}
+          onClick={() => saveProfile({ pinAction: 'set', newPin })}
+          className="control-chip shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-[0.8125rem] font-semibold"
+        >
+          {member.hasPin ? 'Update PIN' : 'Set PIN'}
+        </button>
+        {member.hasPin && (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => saveProfile({ pinAction: 'remove' })}
+            className="shrink-0 whitespace-nowrap rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold text-rose-600 transition hover:bg-rose-500/10 dark:text-rose-400"
+          >
+            Remove
+          </button>
+        )}
       </div>
     </div>
   );
@@ -301,7 +297,7 @@ export default function SettingsView({
               <button
                 type="submit"
                 disabled={savingTeam}
-                className="rounded-full bg-[var(--text-primary)] px-5 py-2 text-[0.8125rem] font-semibold text-[var(--bg-app)] transition hover:opacity-90"
+                className="shrink-0 whitespace-nowrap rounded-full bg-[var(--text-primary)] px-5 py-2 text-[0.8125rem] font-semibold text-[var(--bg-app)] transition hover:opacity-90"
               >
                 Save Targets
               </button>
@@ -326,6 +322,9 @@ export default function SettingsView({
               />
             ))}
           </div>
+          <p className="px-2 text-[0.8125rem] text-[var(--text-muted)]">
+            Automated reminders always active · 12:30 PM, 5:00 PM, 9:00 PM, 11:30 PM IST · Pauses automatically on 7/7
+          </p>
         </section>
       </div>
     </div>
