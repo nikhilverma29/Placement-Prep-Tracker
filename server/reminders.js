@@ -248,7 +248,6 @@ export function buildReminderEmail({
   dateKey,
   slot,
   appUrl = DEFAULT_APP_URL,
-  isTest = false,
 }) {
   const { score, remainingItems, doneItems } = summarizeMemberDay(log, settings);
   const effectiveSlot = slot === CONGRATS_SLOT || score.completedCount === 7 ? CONGRATS_SLOT : slot;
@@ -260,13 +259,9 @@ export function buildReminderEmail({
     remainingCount: remainingItems.length,
   });
 
-  const subject = isTest ? `[Test] ${copy.subject}` : copy.subject;
+  const subject = copy.subject;
 
   const textLines = [];
-  if (isTest) {
-    textLines.push('[TEST EMAIL PREVIEW — Sent from PrepSquad Settings]');
-    textLines.push('');
-  }
   textLines.push(copy.heading);
   textLines.push(`Date: ${dateKey} · Progress: ${score.completedCount}/7`);
   textLines.push('');
@@ -315,10 +310,6 @@ export function buildReminderEmail({
       </div>`
     : '';
 
-  const testBanner = isTest
-    ? `<div style="margin-bottom:14px;padding:8px 12px;border-radius:8px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:600;">Test preview triggered from Settings — future reminders use your live daily progress.</div>`
-    : '';
-
   const html = `<!doctype html>
 <html>
   <body style="margin:0;padding:24px 12px;background:#f4f4f1;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111827;">
@@ -328,7 +319,6 @@ export function buildReminderEmail({
           <table role="presentation" width="100%" style="max-width:560px;background:#ffffff;border:1px solid #e4e4e7;border-radius:20px;padding:28px;" cellspacing="0" cellpadding="0">
             <tr>
               <td>
-                ${testBanner}
                 <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:${copy.accent}18;color:${copy.accent};font-size:11px;font-weight:700;letter-spacing:0.06em;">
                   ${escapeHtml(copy.badge)}
                 </div>

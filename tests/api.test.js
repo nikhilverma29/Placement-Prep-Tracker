@@ -333,26 +333,7 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
     const m3Data = await m3DisableAttempt.json();
     assert.equal(m3Data.member.remindersEnabled, true);
 
-    // 2. Test-reminder endpoint requires PIN auth and does NOT pollute reminder_sends
-    const unauthTestRes = await fetch(`${ctx.baseUrl}/api/members/m1/test-reminder`, {
-      method: 'POST',
-    });
-    assert.equal(unauthTestRes.status, 401);
-
-    const testRes = await fetch(`${ctx.baseUrl}/api/members/m1/test-reminder`, {
-      method: 'POST',
-      headers: { 'x-member-token': m1Token },
-    });
-    assert.equal(testRes.status, 200);
-    const testJson = await testRes.json();
-    assert.equal(testJson.sent, true);
-    assert.equal(testJson.to, 'nikhil@example.com');
-    assert.equal(sentEmails.length, 1);
-    assert.ok(sentEmails[0].subject.startsWith('[Test] '));
-    assert.equal(sentEmails[0].text.includes('Rohit'), false);
-    assert.equal(sentEmails[0].text.includes('Aman'), false);
-
-    // 3. Cron run auth checks
+    // 2. Cron run auth checks
     const noSecretRes = await fetch(`${ctx.baseUrl}/api/reminders/run`, { method: 'POST' });
     assert.equal(noSecretRes.status, 401);
 
@@ -369,7 +350,7 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
       body: JSON.stringify({ dsa_count: 1, jobs_count: 4, projects_done: 1 }),
     });
 
-    // 4. Run inferred 12:30 slot via Bearer token
+    // 3. Run inferred 12:30 slot via Bearer token
     const run1Res = await fetch(`${ctx.baseUrl}/api/reminders/run`, {
       method: 'POST',
       headers: { Authorization: 'Bearer super-secret-cron-key' },
@@ -386,7 +367,7 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
       ]
     );
 
-    const m1Midday = sentEmails[1];
+    const m1Midday = sentEmails[0];
     assert.equal(m1Midday.to, 'nikhil@example.com');
     assert.ok(m1Midday.text.includes('DSA: 1/3 solved (2 left)'));
     assert.ok(m1Midday.text.includes('Job Apply: 4/10 sent (6 left)'));

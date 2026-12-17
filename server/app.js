@@ -902,49 +902,6 @@ export function createApp(db, options = {}) {
     res.json({ deleted: true, id });
   });
 
-  app.post('/api/members/:id/test-reminder', async (req, res) => {
-    const member = requireMemberAuth(req, res, req.params.id);
-    if (!member) return;
-
-    if (!isValidEmailFormat(member.email)) {
-      return res.status(400).json({ error: 'Save a valid email address for this profile first' });
-    }
-    if (!isMailerConfigured()) {
-      return res.status(503).json({ error: 'EMAIL_WEBHOOK_URL is not configured on the server' });
-    }
-
-    const env = getEnvConfig();
-    const { dateKey, timeKey } = getZonedDateAndTime(nowFn(), env.timeZone);
-    const settings = getPublicSettings();
-    const log =
-      db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [member.id, dateKey]) ||
-      emptyDailyLog(member.id, dateKey);
-    const score = computeDailyScore(log, settings);
-    const stats = computeMemberStats(member.id, settings, dateKey);
-    const slot = score.completedCount === 7 ? CONGRATS_SLOT : inferReminderSlot(timeKey);
-
-    const emailContent = buildReminderEmail({
-      memberName: member.name,
-      streak: stats.streak,
-      log,
-      settings,
-      dateKey,
-      slot,
-      appUrl: env.appUrl,
-      isTest: true,
-    });
-
-    try {
-      await deliverEmail({
-        to: member.email,
-        ...emailContent,
-      });
-      return res.json({ sent: true, to: member.email, date: dateKey, slot });
-    } catch (err) {
-      return res.status(502).json({ error: err.message || 'Failed to send test email' });
-    }
-  });
-
   app.post('/api/reminders/run', async (req, res) => {
     const expectedSecret = getReminderSecret();
     if (!expectedSecret) {

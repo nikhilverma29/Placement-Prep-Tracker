@@ -21,7 +21,7 @@ A fast, zero-friction daily placement preparation tracker built for **Nikhil**, 
 - **Projects & Jobs** (`src/components/LogsWorkspace.jsx`):
   - Filterable across all 3 friends (`All 3 Friends` or individual) with a collapsible composer drawer (`New project`, `Add application`, `Add DSA problem`), project progress sliders & status updates (`Planning`, `In Progress`, `Deployed`, `Completed`), job pipeline status updates (`Applied`, `OA`, `Interview`, `Offer`, `Rejected`), and DSA problem history.
 - **Settings** (`src/components/SettingsView.jsx`):
-  - 2-column layout for squad targets (`Squad Name`, `Daily DSA Goal`, `Daily Job Apply Minimum`), 1-click full JSON backup download (`/api/export`), and per-friend display names, accent colors, email reminder settings (email input, **Save email**, and 1-click **Send test email**—reminders stay active once saved and cannot be toggled off or cleared to blank), and optional 4-digit PIN locks (`src/components/PinModal.jsx`).
+  - 2-column layout for squad targets (`Squad Name`, `Daily DSA Goal`, `Daily Job Apply Minimum`), 1-click full JSON backup download (`/api/export`), and per-friend display names, accent colors, email reminder settings (email input and **Save email**—reminders stay active once saved and cannot be toggled off or cleared to blank), and optional 4-digit PIN locks (`src/components/PinModal.jsx`).
 
 ## Automated Daily Email Reminders & `7/7` Celebration
 - **Personal-Only Emails**: Each member receives only their own remaining/completed pillars and streak—never other friends' names, counts, or progress.

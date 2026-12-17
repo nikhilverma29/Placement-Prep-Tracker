@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Lock, Mail, Send, Unlock } from 'lucide-react';
+import { Download, Lock, Mail, Unlock } from 'lucide-react';
 import { api, getMemberToken, setMemberToken } from '../lib/api.js';
 
 const AVATAR_COLORS = [
@@ -18,7 +18,6 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
   const [email, setEmail] = useState(member.email || '');
   const [newPin, setNewPin] = useState('');
   const [saving, setSaving] = useState(false);
-  const [testingEmail, setTestingEmail] = useState(false);
 
   const isUnlocked = !member.hasPin || Boolean(getMemberToken(member.id));
 
@@ -54,36 +53,6 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
       return false;
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function handleSendTest() {
-    if (!isUnlocked) {
-      onRequestUnlock(member);
-      return;
-    }
-    const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail) {
-      notify('Enter an email address first', 'error');
-      return;
-    }
-
-    setTestingEmail(true);
-    try {
-      if (trimmedEmail !== (member.email || '')) {
-        const saved = await saveProfile({ email: trimmedEmail });
-        if (!saved) return;
-      }
-      const res = await api.sendTestReminder(member.id);
-      notify(`Test email sent to ${res.to}`);
-    } catch (err) {
-      if (err.code === 'PIN_REQUIRED') {
-        onRequestUnlock(member);
-      } else {
-        notify(err.message || 'Failed to send test email', 'error');
-      }
-    } finally {
-      setTestingEmail(false);
     }
   }
 
@@ -208,15 +177,6 @@ function MemberSettingsRow({ member, todayKey, onSaved, onRequestUnlock, notify 
               className="control-chip rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold"
             >
               Save email
-            </button>
-            <button
-              type="button"
-              disabled={testingEmail || saving || !email.trim()}
-              onClick={handleSendTest}
-              className="control-chip inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[0.8125rem] font-semibold text-[var(--text-primary)]"
-            >
-              <Send className="h-3.5 w-3.5" />
-              {testingEmail ? 'Sending...' : 'Send test email'}
             </button>
           </div>
         </div>
