@@ -8,7 +8,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "dev": "concurrently -n API,WEB -c cyan,green \"node --watch server/index.js\" \"vite\"",
+    "dev": "concurrently -n API,WEB -c cyan,green \"node --watch-path=server --watch-path=shared server/index.js\" \"vite\"",
     "build": "vite build",
     "start": "node server/index.js",
     "test": "node --test tests/*.test.js"
