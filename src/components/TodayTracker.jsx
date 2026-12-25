@@ -123,12 +123,10 @@ export default function TodayTracker({
     url: '',
   });
 
-  const backfillExemptId = data.backfillExemptMemberId || 'm1';
-  const canBackfill = activeMember?.id === backfillExemptId;
   const effectiveMinDate = minEditableDate || todayKey;
   const isInGraceWindow =
-    !isToday && !canBackfill && selectedDate >= effectiveMinDate && selectedDate < todayKey;
-  const isPastDateLocked = selectedDate < effectiveMinDate && !canBackfill;
+    !isToday && selectedDate >= effectiveMinDate && selectedDate < todayKey;
+  const isPastDateLocked = selectedDate < effectiveMinDate;
   const isDateLocked = isPastDateLocked || selectedDate > todayKey;
 
   useEffect(() => {
@@ -308,7 +306,7 @@ export default function TodayTracker({
                         ? ' · Locked after 5:00 AM IST'
                         : isInGraceWindow
                           ? ' · Grace window (locks at 5:00 AM IST)'
-                          : ' · Backfilling past date')}
+                          : ' · Future date locked')}
                   </p>
                 </div>
 

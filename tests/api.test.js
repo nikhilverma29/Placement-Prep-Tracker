@@ -491,7 +491,7 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
   }
 });
 
-test('Allows late-night grace edits until 05:00 IST then locks past dates for non-m1 members', async () => {
+test('Allows late-night grace edits until 05:00 IST then locks past dates for all members', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prepsquad-lock-'));
   const dbPath = path.join(tmpDir, 'tracker.sqlite');
   let currentNow = new Date('2026-12-25T23:59:59+05:30');
@@ -533,11 +533,18 @@ test('Allows late-night grace edits until 05:00 IST then locks past dates for no
     ).json();
     assert.equal(midnightBoot.serverToday, '2026-12-26');
     assert.equal(midnightBoot.minEditableDate, '2026-12-25');
-    assert.equal(midnightBoot.backfillExemptMemberId, 'm1');
+    assert.equal(midnightBoot.backfillExemptMemberId, undefined);
 
     currentNow = new Date('2026-12-26T04:59:59+05:30');
 
-    // During grace window (before 05:00 IST), m3 & m2 can still finish editing Dec 25
+    // During grace window (before 05:00 IST), m1, m2, and m3 can still finish editing Dec 25
+    const graceLogM1 = await fetch(`${ctx.baseUrl}/api/logs/m1/2026-12-25`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 1 }),
+    });
+    assert.equal(graceLogM1.status, 200);
+
     const graceLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-25`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -559,7 +566,14 @@ test('Allows late-night grace edits until 05:00 IST then locks past dates for no
     });
     assert.equal(graceJob.status, 201);
 
-    // Even during grace window, 2 days ago (Dec 24) is locked for m3
+    // Even during grace window, 2 days ago (Dec 24) is locked for everyone (including m1)
+    const olderLockedM1 = await fetch(`${ctx.baseUrl}/api/logs/m1/2026-12-24`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 4 }),
+    });
+    assert.equal(olderLockedM1.status, 403);
+
     const olderLockedLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-24`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -579,9 +593,9 @@ test('Allows late-night grace edits until 05:00 IST then locks past dates for no
     ).json();
     assert.equal(boot.serverToday, '2026-12-26');
     assert.equal(boot.minEditableDate, '2026-12-26');
-    assert.equal(boot.backfillExemptMemberId, 'm1');
+    assert.equal(boot.backfillExemptMemberId, undefined);
 
-    // m3 & m2 are blocked on 2026-12-25 (even with spoofed ?today=2026-12-25)
+    // m1, m2 & m3 are all blocked on 2026-12-25 (even with spoofed ?today=2026-12-25)
     const blockedLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-25?today=2026-12-25`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -633,20 +647,37 @@ test('Allows late-night grace edits until 05:00 IST then locks past dates for no
     });
     assert.equal(todayLog.status, 200);
 
-    // m1 (Nikhil) IS still allowed to edit past dates (e.g. 2026-12-25 and 2026-12-22)
+    // m1 (Nikhil) IS ALSO blocked from editing past dates after 05:00 IST
     const m1PastLog = await fetch(`${ctx.baseUrl}/api/logs/m1/2026-12-25`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dsa_count: 3, projects_done: 1 }),
     });
-    assert.equal(m1PastLog.status, 200);
+    assert.equal(m1PastLog.status, 403);
+    const m1PastBody = await m1PastLog.json();
+    assert.equal(m1PastBody.code, 'PAST_DATE_LOCKED');
 
     const m1PastDsa = await fetch(`${ctx.baseUrl}/api/dsa`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ memberId: 'm1', date: '2026-12-22', title: 'Valid Parentheses' }),
+      body: JSON.stringify({ memberId: 'm1', date: '2026-12-25', title: 'Valid Parentheses' }),
     });
-    assert.equal(m1PastDsa.status, 201);
+    assert.equal(m1PastDsa.status, 403);
+
+    const m1OlderJob = await fetch(`${ctx.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm1', date: '2026-12-22', company: 'Late Co' }),
+    });
+    assert.equal(m1OlderJob.status, 403);
+
+    // m1 CAN log on current IST date (2026-12-26)
+    const m1TodayLog = await fetch(`${ctx.baseUrl}/api/logs/m1/2026-12-26`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 3, projects_done: 1 }),
+    });
+    assert.equal(m1TodayLog.status, 200);
   } finally {
     await ctx.close();
     await fs.rm(tmpDir, { recursive: true, force: true });

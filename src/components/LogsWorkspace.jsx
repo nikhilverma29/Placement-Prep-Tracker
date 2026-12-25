@@ -19,8 +19,6 @@ export default function LogsWorkspace({
   notify,
 }) {
   const members = data.members || [];
-  const backfillExemptId = data.backfillExemptMemberId || 'm1';
-  const canBackfill = activeMemberId === backfillExemptId;
   const effectiveMinDate = minEditableDate || todayKey;
   const memberMap = useMemo(() => {
     const map = {};
@@ -92,7 +90,7 @@ export default function LogsWorkspace({
   useEffect(() => {
     setNewJob((j) => ({ ...j, date: todayKey }));
     setNewDsa((d) => ({ ...d, date: todayKey }));
-  }, [todayKey, effectiveMinDate, canBackfill]);
+  }, [todayKey, effectiveMinDate]);
 
   async function handleCreateProject(e) {
     e.preventDefault();
@@ -141,11 +139,8 @@ export default function LogsWorkspace({
   async function handleCreateJob(e) {
     e.preventDefault();
     if (!newJob.company.trim()) return;
-    const effectiveDate = canBackfill
-      ? newJob.date
-      : newJob.date >= effectiveMinDate && newJob.date <= todayKey
-        ? newJob.date
-        : todayKey;
+    const effectiveDate =
+      newJob.date >= effectiveMinDate && newJob.date <= todayKey ? newJob.date : todayKey;
     try {
       await api.addJobEntry({ memberId: activeMemberId, ...newJob, date: effectiveDate });
       setNewJob({ company: '', role: '', status: 'Applied', date: todayKey, url: '', notes: '' });
@@ -182,11 +177,8 @@ export default function LogsWorkspace({
   async function handleCreateDsa(e) {
     e.preventDefault();
     if (!newDsa.title.trim()) return;
-    const effectiveDate = canBackfill
-      ? newDsa.date
-      : newDsa.date >= effectiveMinDate && newDsa.date <= todayKey
-        ? newDsa.date
-        : todayKey;
+    const effectiveDate =
+      newDsa.date >= effectiveMinDate && newDsa.date <= todayKey ? newDsa.date : todayKey;
     try {
       await api.addDsaEntry({ memberId: activeMemberId, ...newDsa, date: effectiveDate });
       setNewDsa({
@@ -411,23 +403,19 @@ export default function LogsWorkspace({
             />
             <input
               type="date"
-              min={canBackfill ? undefined : effectiveMinDate}
+              min={effectiveMinDate}
               max={todayKey}
-              disabled={!canBackfill && effectiveMinDate >= todayKey}
+              disabled={effectiveMinDate >= todayKey}
               value={
-                canBackfill
+                newJob.date >= effectiveMinDate && newJob.date <= todayKey
                   ? newJob.date
-                  : newJob.date >= effectiveMinDate && newJob.date <= todayKey
-                    ? newJob.date
-                    : todayKey
+                  : todayKey
               }
               onChange={(e) => setNewJob((j) => ({ ...j, date: e.target.value }))}
               title={
-                canBackfill
-                  ? 'Application date'
-                  : effectiveMinDate < todayKey
-                    ? 'Grace window: yesterday locks at 5:00 AM IST'
-                    : 'Past dates are locked after 5:00 AM IST'
+                effectiveMinDate < todayKey
+                  ? 'Grace window: yesterday locks at 5:00 AM IST'
+                  : 'Past dates are locked after 5:00 AM IST'
               }
               className="clean-input font-mono-num rounded-xl px-3 py-2 text-[0.8125rem] disabled:cursor-not-allowed disabled:opacity-60"
             />
@@ -646,7 +634,7 @@ export default function LogsWorkspace({
                         </select>
                       </td>
                       <td className="px-6 py-3.5 text-right">
-                        {!(job.log_date < effectiveMinDate && job.member_id !== backfillExemptId) && (
+                        {job.log_date >= effectiveMinDate && (
                           <button
                             type="button"
                             onClick={() => handleDeleteJob(job)}
@@ -731,7 +719,7 @@ export default function LogsWorkspace({
                         {item.topic || '—'}
                       </td>
                       <td className="px-6 py-3.5 text-right">
-                        {!(item.log_date < effectiveMinDate && item.member_id !== backfillExemptId) && (
+                        {item.log_date >= effectiveMinDate && (
                           <button
                             type="button"
                             onClick={() => handleDeleteDsa(item)}

@@ -39,8 +39,6 @@ function cleanBoolInt(value) {
   return value === true || value === 1 || value === '1' ? 1 : 0;
 }
 
-const BACKFILL_EXEMPT_MEMBER_ID = 'm1';
-
 function secretsMatch(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) return false;
   const a = Buffer.from(provided, 'utf8');
@@ -83,7 +81,7 @@ export function createApp(db, options = {}) {
     return getAuthoritativeLockWindow().serverToday;
   }
 
-  function checkDateEditable(res, memberId, dateKey) {
+  function checkDateEditable(res, dateKey) {
     const { serverToday, minEditableDate } = getAuthoritativeLockWindow();
     if (dateKey > serverToday) {
       res.status(400).json({
@@ -94,7 +92,7 @@ export function createApp(db, options = {}) {
       });
       return false;
     }
-    if (dateKey < minEditableDate && memberId !== BACKFILL_EXEMPT_MEMBER_ID) {
+    if (dateKey < minEditableDate) {
       res.status(403).json({
         error: 'Past dates are locked after 5:00 AM IST',
         code: 'PAST_DATE_LOCKED',
@@ -356,7 +354,6 @@ export function createApp(db, options = {}) {
       today: todayKey,
       serverToday,
       minEditableDate,
-      backfillExemptMemberId: BACKFILL_EXEMPT_MEMBER_ID,
       settings,
       members,
       logsByMember,
@@ -484,7 +481,7 @@ export function createApp(db, options = {}) {
     }
     const member = requireMemberAuth(req, res, memberId);
     if (!member) return;
-    if (!checkDateEditable(res, memberId, date)) return;
+    if (!checkDateEditable(res, date)) return;
 
     const existing =
       db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [memberId, date]) ||
@@ -671,7 +668,7 @@ export function createApp(db, options = {}) {
     }
     const member = requireMemberAuth(req, res, memberId);
     if (!member) return;
-    if (!checkDateEditable(res, memberId, date)) return;
+    if (!checkDateEditable(res, date)) return;
 
     const platform = DSA_PLATFORMS.includes(req.body?.platform) ? req.body.platform : 'LeetCode';
     const difficulty = DSA_DIFFICULTIES.includes(req.body?.difficulty)
@@ -727,7 +724,7 @@ export function createApp(db, options = {}) {
     if (!entry) return res.status(404).json({ error: 'Entry not found' });
     const member = requireMemberAuth(req, res, entry.member_id);
     if (!member) return;
-    if (!checkDateEditable(res, entry.member_id, entry.log_date)) return;
+    if (!checkDateEditable(res, entry.log_date)) return;
 
     db.run('DELETE FROM dsa_entries WHERE id = ?', [id]);
     await db.persist();
@@ -773,7 +770,7 @@ export function createApp(db, options = {}) {
     }
     const member = requireMemberAuth(req, res, memberId);
     if (!member) return;
-    if (!checkDateEditable(res, memberId, date)) return;
+    if (!checkDateEditable(res, date)) return;
 
     const role = cleanText(req.body?.role, 150);
     const status = JOB_STATUSES.includes(req.body?.status) ? req.body.status : 'Applied';
@@ -851,7 +848,7 @@ export function createApp(db, options = {}) {
     if (!entry) return res.status(404).json({ error: 'Job entry not found' });
     const member = requireMemberAuth(req, res, entry.member_id);
     if (!member) return;
-    if (!checkDateEditable(res, entry.member_id, entry.log_date)) return;
+    if (!checkDateEditable(res, entry.log_date)) return;
 
     db.run('DELETE FROM job_entries WHERE id = ?', [id]);
     await db.persist();
