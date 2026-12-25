@@ -68,6 +68,7 @@ export default function TodayTracker({
   onSelectMember,
   selectedDate,
   todayKey,
+  minEditableDate,
   onChangeDate,
   isUnlocked,
   onRequestUnlock,
@@ -124,7 +125,10 @@ export default function TodayTracker({
 
   const backfillExemptId = data.backfillExemptMemberId || 'm1';
   const canBackfill = activeMember?.id === backfillExemptId;
-  const isPastDateLocked = selectedDate < todayKey && !canBackfill;
+  const effectiveMinDate = minEditableDate || todayKey;
+  const isInGraceWindow =
+    !isToday && !canBackfill && selectedDate >= effectiveMinDate && selectedDate < todayKey;
+  const isPastDateLocked = selectedDate < effectiveMinDate && !canBackfill;
   const isDateLocked = isPastDateLocked || selectedDate > todayKey;
 
   useEffect(() => {
@@ -299,7 +303,12 @@ export default function TodayTracker({
                   </div>
                   <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
                     {formatDisplayDate(selectedDate)}
-                    {!isToday && (isPastDateLocked ? ' · Locked after 00:00 IST' : ' · Backfilling past date')}
+                    {!isToday &&
+                      (isPastDateLocked
+                        ? ' · Locked after 5:00 AM IST'
+                        : isInGraceWindow
+                          ? ' · Grace window (locks at 5:00 AM IST)'
+                          : ' · Backfilling past date')}
                   </p>
                 </div>
 
@@ -383,7 +392,21 @@ export default function TodayTracker({
                 <div className="tinted-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border-amber-500/35 px-4 py-2.5 text-[0.8125rem]">
                   <span className="inline-flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
                     <Lock className="h-4 w-4 shrink-0" />
-                    Past dates lock at 00:00 IST. Viewing {formatDisplayDate(selectedDate)} (read-only).
+                    Past dates lock at 5:00 AM IST. Viewing {formatDisplayDate(selectedDate)} (read-only).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChangeDate(todayKey)}
+                    className="rounded-full bg-[var(--text-primary)] px-3 py-1 text-xs font-semibold text-[var(--bg-app)]"
+                  >
+                    Go to Today
+                  </button>
+                </div>
+              )}
+              {isInGraceWindow && (
+                <div className="tinted-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border-emerald-500/30 px-4 py-2.5 text-[0.8125rem]">
+                  <span className="inline-flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
+                    Late-night grace window open — {formatDisplayDate(selectedDate)} locks at 5:00 AM IST.
                   </span>
                   <button
                     type="button"
@@ -1183,7 +1206,7 @@ export default function TodayTracker({
               onChange={(e) => applyDebouncedField('daily_reflection', e.target.value)}
               placeholder={
                 isDateLocked
-                  ? 'Locked after 00:00 IST — no reflection logged'
+                  ? 'Locked after 5:00 AM IST — no reflection logged'
                   : "Write what clicked today, blockers, or tomorrow's priority..."
               }
               className="clean-input mt-3 w-full resize-none rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed disabled:cursor-not-allowed disabled:opacity-60"

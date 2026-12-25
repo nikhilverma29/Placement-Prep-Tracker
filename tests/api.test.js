@@ -491,7 +491,7 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
   }
 });
 
-test('Locks past dates immediately at 00:00 IST for non-m1 members while allowing m1', async () => {
+test('Allows late-night grace edits until 05:00 IST then locks past dates for non-m1 members', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prepsquad-lock-'));
   const dbPath = path.join(tmpDir, 'tracker.sqlite');
   let currentNow = new Date('2026-12-25T23:59:59+05:30');
@@ -526,17 +526,62 @@ test('Locks past dates immediately at 00:00 IST for non-m1 members while allowin
     assert.equal(jobRes.status, 201);
     const jobData = await jobRes.json();
 
-    // Clock crosses midnight to 00:00:00 IST on Dec 26
+    // Clock crosses midnight to 00:00:00 IST and 04:59:59 IST on Dec 26 (grace window open)
     currentNow = new Date('2026-12-26T00:00:00+05:30');
+    const midnightBoot = await (
+      await fetch(`${ctx.baseUrl}/api/bootstrap?date=2026-12-25&today=2026-12-25`)
+    ).json();
+    assert.equal(midnightBoot.serverToday, '2026-12-26');
+    assert.equal(midnightBoot.minEditableDate, '2026-12-25');
+    assert.equal(midnightBoot.backfillExemptMemberId, 'm1');
 
-    // Bootstrap reports authoritative serverToday = 2026-12-26 even if query param spoofs today
+    currentNow = new Date('2026-12-26T04:59:59+05:30');
+
+    // During grace window (before 05:00 IST), m3 & m2 can still finish editing Dec 25
+    const graceLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-25`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 2, projects_done: 1 }),
+    });
+    assert.equal(graceLog.status, 200);
+
+    const graceDsa = await fetch(`${ctx.baseUrl}/api/dsa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm3', date: '2026-12-25', title: '3Sum' }),
+    });
+    assert.equal(graceDsa.status, 201);
+
+    const graceJob = await fetch(`${ctx.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm2', date: '2026-12-25', company: 'Gamma Inc' }),
+    });
+    assert.equal(graceJob.status, 201);
+
+    // Even during grace window, 2 days ago (Dec 24) is locked for m3
+    const olderLockedLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-24`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 4 }),
+    });
+    assert.equal(olderLockedLog.status, 403);
+    const olderBody = await olderLockedLog.json();
+    assert.equal(olderBody.code, 'PAST_DATE_LOCKED');
+    assert.equal(olderBody.minEditableDate, '2026-12-25');
+
+    // Clock hits 05:00:00 IST on Dec 26 — grace window closes permanently for Dec 25
+    currentNow = new Date('2026-12-26T05:00:00+05:30');
+
+    // Bootstrap reports authoritative serverToday & minEditableDate = 2026-12-26 even if query spoofs today
     const boot = await (
       await fetch(`${ctx.baseUrl}/api/bootstrap?date=2026-12-25&today=2026-12-25`)
     ).json();
     assert.equal(boot.serverToday, '2026-12-26');
+    assert.equal(boot.minEditableDate, '2026-12-26');
     assert.equal(boot.backfillExemptMemberId, 'm1');
 
-    // m3 & m2 are immediately blocked on 2026-12-25 (even with spoofed ?today=2026-12-25)
+    // m3 & m2 are blocked on 2026-12-25 (even with spoofed ?today=2026-12-25)
     const blockedLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-25?today=2026-12-25`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -546,6 +591,7 @@ test('Locks past dates immediately at 00:00 IST for non-m1 members while allowin
     const blockedBody = await blockedLog.json();
     assert.equal(blockedBody.code, 'PAST_DATE_LOCKED');
     assert.equal(blockedBody.today, '2026-12-26');
+    assert.equal(blockedBody.minEditableDate, '2026-12-26');
 
     const blockedDsa = await fetch(`${ctx.baseUrl}/api/dsa`, {
       method: 'POST',

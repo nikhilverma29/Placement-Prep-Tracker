@@ -128,6 +128,8 @@ export function computeDailyScore(log, targets = DEFAULT_TARGETS) {
   };
 }
 
+export const LOCK_CUTOFF_HOUR = 5;
+
 export function isValidDateKey(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
@@ -139,4 +141,51 @@ export function shiftDateKey(dateKey, deltaDays) {
   const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(dt.getUTCDate()).padStart(2, '0');
   return `${yy}-${mm}-${dd}`;
+}
+
+export function computeMinEditableDate(todayKey, minutesOfDay, cutoffHour = LOCK_CUTOFF_HOUR) {
+  return minutesOfDay < cutoffHour * 60 ? shiftDateKey(todayKey, -1) : todayKey;
+}
+
+export function getLockWindow(now = new Date(), timeZone = 'Asia/Kolkata') {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(now);
+    const map = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') map[part.type] = part.value;
+    }
+    if (map.year && map.month && map.day) {
+      const todayKey = `${map.year}-${map.month}-${map.day}`;
+      const rawHour = Number(map.hour ?? 0);
+      const hour = rawHour === 24 ? 0 : rawHour;
+      const minute = Number(map.minute ?? 0);
+      const minutesOfDay = hour * 60 + minute;
+      return {
+        todayKey,
+        minEditableDate: computeMinEditableDate(todayKey, minutesOfDay),
+        minutesOfDay,
+      };
+    }
+  } catch {
+    // Fall back to local clock if Intl timeZone is unavailable
+  }
+  const dt = now instanceof Date ? now : new Date(now);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  const todayKey = `${y}-${m}-${d}`;
+  const minutesOfDay = dt.getHours() * 60 + dt.getMinutes();
+  return {
+    todayKey,
+    minEditableDate: computeMinEditableDate(todayKey, minutesOfDay),
+    minutesOfDay,
+  };
 }

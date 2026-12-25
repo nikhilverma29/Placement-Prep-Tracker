@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { api, getMemberToken, setMemberToken } from './lib/api.js';
-import { getTodayKey } from './lib/date.js';
+import { getLockWindow, getTodayKey } from './lib/date.js';
 import PinModal from './components/PinModal.jsx';
 import TodayTracker from './components/TodayTracker.jsx';
 import SquadBoard from './components/SquadBoard.jsx';
@@ -20,6 +20,7 @@ const TABS = [
 
 export default function App() {
   const [todayKey, setTodayKey] = useState(() => getTodayKey());
+  const [minEditableDate, setMinEditableDate] = useState(() => getLockWindow().minEditableDate);
   const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
   const [tab, setTab] = useState('today');
   const [theme, setTheme] = useState(() => {
@@ -59,17 +60,18 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
-    const syncMidnight = () => {
-      const nextIstToday = getTodayKey();
-      setTodayKey((prev) => (nextIstToday > prev ? nextIstToday : prev));
+    const syncLockWindow = () => {
+      const next = getLockWindow();
+      setTodayKey((prev) => (next.todayKey > prev ? next.todayKey : prev));
+      setMinEditableDate((prev) => (next.minEditableDate > prev ? next.minEditableDate : prev));
     };
-    const timer = setInterval(syncMidnight, 10_000);
-    window.addEventListener('focus', syncMidnight);
-    document.addEventListener('visibilitychange', syncMidnight);
+    const timer = setInterval(syncLockWindow, 10_000);
+    window.addEventListener('focus', syncLockWindow);
+    document.addEventListener('visibilitychange', syncLockWindow);
     return () => {
       clearInterval(timer);
-      window.removeEventListener('focus', syncMidnight);
-      document.removeEventListener('visibilitychange', syncMidnight);
+      window.removeEventListener('focus', syncLockWindow);
+      document.removeEventListener('visibilitychange', syncLockWindow);
     };
   }, []);
 
@@ -85,6 +87,9 @@ export default function App() {
             setSelectedDate(res.serverToday);
           }
         }
+        if (res.minEditableDate && res.minEditableDate !== minEditableDate) {
+          setMinEditableDate(res.minEditableDate);
+        }
         if (res.members?.length && !res.members.some((m) => m.id === activeMemberId)) {
           setActiveMemberId(res.members[0].id);
         }
@@ -94,7 +99,7 @@ export default function App() {
         setLoading(false);
       }
     },
-    [selectedDate, todayKey, activeMemberId]
+    [selectedDate, todayKey, minEditableDate, activeMemberId]
   );
 
   useEffect(() => {
@@ -112,8 +117,9 @@ export default function App() {
       if (m) setPinTargetMember(m);
       return true;
     }
-    if ((err?.code === 'PAST_DATE_LOCKED' || err?.code === 'FUTURE_DATE_LOCKED') && err?.data?.today) {
-      setTodayKey(err.data.today);
+    if ((err?.code === 'PAST_DATE_LOCKED' || err?.code === 'FUTURE_DATE_LOCKED') && err?.data) {
+      if (err.data.today) setTodayKey(err.data.today);
+      if (err.data.minEditableDate) setMinEditableDate(err.data.minEditableDate);
     }
     return false;
   }
@@ -342,6 +348,7 @@ export default function App() {
             onSelectMember={handleSelectMember}
             selectedDate={selectedDate}
             todayKey={todayKey}
+            minEditableDate={minEditableDate}
             onChangeDate={setSelectedDate}
             isUnlocked={isUnlocked}
             onRequestUnlock={(member) => setPinTargetMember(member)}
@@ -372,6 +379,7 @@ export default function App() {
             data={data}
             activeMemberId={activeMember?.id}
             todayKey={todayKey}
+            minEditableDate={minEditableDate}
             onRefreshBootstrap={() => fetchBootstrap(selectedDate)}
             onAuthError={handleAuthError}
             notify={notify}

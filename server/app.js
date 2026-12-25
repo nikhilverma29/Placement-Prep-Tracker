@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import {
   computeDailyScore,
+  computeMinEditableDate,
   DEFAULT_TARGETS,
   DSA_DIFFICULTIES,
   DSA_PLATFORMS,
@@ -70,25 +71,35 @@ export function createApp(db, options = {}) {
     return options.reminderSecret ?? process.env.REMINDER_SECRET ?? '';
   }
 
+  function getAuthoritativeLockWindow() {
+    const { dateKey, minutesOfDay } = getZonedDateAndTime(nowFn(), getEnvConfig().timeZone);
+    return {
+      serverToday: dateKey,
+      minEditableDate: computeMinEditableDate(dateKey, minutesOfDay),
+    };
+  }
+
   function getAuthoritativeTodayKey() {
-    return getZonedDateAndTime(nowFn(), getEnvConfig().timeZone).dateKey;
+    return getAuthoritativeLockWindow().serverToday;
   }
 
   function checkDateEditable(res, memberId, dateKey) {
-    const serverToday = getAuthoritativeTodayKey();
+    const { serverToday, minEditableDate } = getAuthoritativeLockWindow();
     if (dateKey > serverToday) {
       res.status(400).json({
         error: 'Cannot log or edit future dates',
         code: 'FUTURE_DATE_LOCKED',
         today: serverToday,
+        minEditableDate,
       });
       return false;
     }
-    if (dateKey < serverToday && memberId !== BACKFILL_EXEMPT_MEMBER_ID) {
+    if (dateKey < minEditableDate && memberId !== BACKFILL_EXEMPT_MEMBER_ID) {
       res.status(403).json({
-        error: 'Past dates are locked after midnight (00:00 IST)',
+        error: 'Past dates are locked after 5:00 AM IST',
         code: 'PAST_DATE_LOCKED',
         today: serverToday,
+        minEditableDate,
       });
       return false;
     }
@@ -288,7 +299,7 @@ export function createApp(db, options = {}) {
   });
 
   app.get('/api/bootstrap', (req, res) => {
-    const serverToday = getAuthoritativeTodayKey();
+    const { serverToday, minEditableDate } = getAuthoritativeLockWindow();
     const todayKey = isValidDateKey(req.query.today) ? req.query.today : serverToday;
     const selectedDate = isValidDateKey(req.query.date) ? req.query.date : todayKey;
 
@@ -344,6 +355,7 @@ export function createApp(db, options = {}) {
       date: selectedDate,
       today: todayKey,
       serverToday,
+      minEditableDate,
       backfillExemptMemberId: BACKFILL_EXEMPT_MEMBER_ID,
       settings,
       members,
