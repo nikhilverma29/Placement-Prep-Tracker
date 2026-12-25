@@ -19,7 +19,7 @@ const TABS = [
 ];
 
 export default function App() {
-  const [todayKey] = useState(() => getTodayKey());
+  const [todayKey, setTodayKey] = useState(() => getTodayKey());
   const [selectedDate, setSelectedDate] = useState(() => getTodayKey());
   const [tab, setTab] = useState('today');
   const [theme, setTheme] = useState(() => {
@@ -58,12 +58,33 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  useEffect(() => {
+    const syncMidnight = () => {
+      const nextIstToday = getTodayKey();
+      setTodayKey((prev) => (nextIstToday > prev ? nextIstToday : prev));
+    };
+    const timer = setInterval(syncMidnight, 10_000);
+    window.addEventListener('focus', syncMidnight);
+    document.addEventListener('visibilitychange', syncMidnight);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', syncMidnight);
+      document.removeEventListener('visibilitychange', syncMidnight);
+    };
+  }, []);
+
   const fetchBootstrap = useCallback(
     async (dateToLoad = selectedDate) => {
       try {
         const res = await api.bootstrap(dateToLoad, todayKey);
         setData(res);
         setLoadError('');
+        if (res.serverToday && res.serverToday !== todayKey) {
+          setTodayKey(res.serverToday);
+          if (dateToLoad === todayKey) {
+            setSelectedDate(res.serverToday);
+          }
+        }
         if (res.members?.length && !res.members.some((m) => m.id === activeMemberId)) {
           setActiveMemberId(res.members[0].id);
         }
@@ -90,6 +111,9 @@ export default function App() {
       const m = data?.members?.find((x) => x.id === memberId);
       if (m) setPinTargetMember(m);
       return true;
+    }
+    if ((err?.code === 'PAST_DATE_LOCKED' || err?.code === 'FUTURE_DATE_LOCKED') && err?.data?.today) {
+      setTodayKey(err.data.today);
     }
     return false;
   }

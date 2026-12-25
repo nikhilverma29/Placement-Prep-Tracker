@@ -18,6 +18,8 @@ export default function LogsWorkspace({
   notify,
 }) {
   const members = data.members || [];
+  const backfillExemptId = data.backfillExemptMemberId || 'm1';
+  const canBackfill = activeMemberId === backfillExemptId;
   const memberMap = useMemo(() => {
     const map = {};
     for (const m of members) map[m.id] = m;
@@ -85,6 +87,11 @@ export default function LogsWorkspace({
     fetchLists();
   }, [filterMember]);
 
+  useEffect(() => {
+    setNewJob((j) => ({ ...j, date: todayKey }));
+    setNewDsa((d) => ({ ...d, date: todayKey }));
+  }, [todayKey, canBackfill]);
+
   async function handleCreateProject(e) {
     e.preventDefault();
     if (!newProject.title.trim()) return;
@@ -132,8 +139,9 @@ export default function LogsWorkspace({
   async function handleCreateJob(e) {
     e.preventDefault();
     if (!newJob.company.trim()) return;
+    const effectiveDate = canBackfill ? newJob.date : todayKey;
     try {
-      await api.addJobEntry({ memberId: activeMemberId, ...newJob });
+      await api.addJobEntry({ memberId: activeMemberId, ...newJob, date: effectiveDate });
       setNewJob({ company: '', role: '', status: 'Applied', date: todayKey, url: '', notes: '' });
       setComposerOpen(false);
       notify('Application logged');
@@ -168,8 +176,9 @@ export default function LogsWorkspace({
   async function handleCreateDsa(e) {
     e.preventDefault();
     if (!newDsa.title.trim()) return;
+    const effectiveDate = canBackfill ? newDsa.date : todayKey;
     try {
-      await api.addDsaEntry({ memberId: activeMemberId, ...newDsa });
+      await api.addDsaEntry({ memberId: activeMemberId, ...newDsa, date: effectiveDate });
       setNewDsa({
         title: '',
         platform: 'LeetCode',
@@ -392,10 +401,13 @@ export default function LogsWorkspace({
             />
             <input
               type="date"
+              min={canBackfill ? undefined : todayKey}
               max={todayKey}
-              value={newJob.date}
+              disabled={!canBackfill}
+              value={canBackfill ? newJob.date : todayKey}
               onChange={(e) => setNewJob((j) => ({ ...j, date: e.target.value }))}
-              className="clean-input font-mono-num rounded-xl px-3 py-2 text-[0.8125rem]"
+              title={canBackfill ? 'Application date' : 'Past dates are locked after 00:00 IST'}
+              className="clean-input font-mono-num rounded-xl px-3 py-2 text-[0.8125rem] disabled:cursor-not-allowed disabled:opacity-60"
             />
             <select
               value={newJob.status}
@@ -612,13 +624,15 @@ export default function LogsWorkspace({
                         </select>
                       </td>
                       <td className="px-6 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteJob(job)}
-                          className="rounded-full p-1.5 text-[var(--text-muted)] hover:text-rose-500"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {!(job.log_date < todayKey && job.member_id !== backfillExemptId) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteJob(job)}
+                            className="rounded-full p-1.5 text-[var(--text-muted)] hover:text-rose-500"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -695,13 +709,15 @@ export default function LogsWorkspace({
                         {item.topic || '—'}
                       </td>
                       <td className="px-6 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteDsa(item)}
-                          className="rounded-full p-1.5 text-[var(--text-muted)] hover:text-rose-500"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        {!(item.log_date < todayKey && item.member_id !== backfillExemptId) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDsa(item)}
+                            className="rounded-full p-1.5 text-[var(--text-muted)] hover:text-rose-500"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );

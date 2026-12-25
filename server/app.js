@@ -38,13 +38,7 @@ function cleanBoolInt(value) {
   return value === true || value === 1 || value === '1' ? 1 : 0;
 }
 
-function localTodayKey() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+const BACKFILL_EXEMPT_MEMBER_ID = 'm1';
 
 function secretsMatch(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string' || !expected) return false;
@@ -74,6 +68,31 @@ export function createApp(db, options = {}) {
 
   function getReminderSecret() {
     return options.reminderSecret ?? process.env.REMINDER_SECRET ?? '';
+  }
+
+  function getAuthoritativeTodayKey() {
+    return getZonedDateAndTime(nowFn(), getEnvConfig().timeZone).dateKey;
+  }
+
+  function checkDateEditable(res, memberId, dateKey) {
+    const serverToday = getAuthoritativeTodayKey();
+    if (dateKey > serverToday) {
+      res.status(400).json({
+        error: 'Cannot log or edit future dates',
+        code: 'FUTURE_DATE_LOCKED',
+        today: serverToday,
+      });
+      return false;
+    }
+    if (dateKey < serverToday && memberId !== BACKFILL_EXEMPT_MEMBER_ID) {
+      res.status(403).json({
+        error: 'Past dates are locked after midnight (00:00 IST)',
+        code: 'PAST_DATE_LOCKED',
+        today: serverToday,
+      });
+      return false;
+    }
+    return true;
   }
 
   function isMailerConfigured() {
@@ -269,8 +288,8 @@ export function createApp(db, options = {}) {
   });
 
   app.get('/api/bootstrap', (req, res) => {
-    const fallbackToday = localTodayKey();
-    const todayKey = isValidDateKey(req.query.today) ? req.query.today : fallbackToday;
+    const serverToday = getAuthoritativeTodayKey();
+    const todayKey = isValidDateKey(req.query.today) ? req.query.today : serverToday;
     const selectedDate = isValidDateKey(req.query.date) ? req.query.date : todayKey;
 
     const settings = getPublicSettings();
@@ -324,6 +343,8 @@ export function createApp(db, options = {}) {
     res.json({
       date: selectedDate,
       today: todayKey,
+      serverToday,
+      backfillExemptMemberId: BACKFILL_EXEMPT_MEMBER_ID,
       settings,
       members,
       logsByMember,
@@ -397,7 +418,7 @@ export function createApp(db, options = {}) {
     await db.persist();
 
     const updated = db.get('SELECT * FROM members WHERE id = ?', [member.id]);
-    const todayKey = isValidDateKey(req.body?.today) ? req.body.today : localTodayKey();
+    const todayKey = isValidDateKey(req.body?.today) ? req.body.today : getAuthoritativeTodayKey();
     const settings = getPublicSettings();
     const token = updated.pin_hash ? signMemberToken(updated, getAuthSecret()) : null;
 
@@ -451,6 +472,7 @@ export function createApp(db, options = {}) {
     }
     const member = requireMemberAuth(req, res, memberId);
     if (!member) return;
+    if (!checkDateEditable(res, memberId, date)) return;
 
     const existing =
       db.get('SELECT * FROM daily_logs WHERE member_id = ? AND log_date = ?', [memberId, date]) ||
@@ -594,7 +616,7 @@ export function createApp(db, options = {}) {
       memberId,
       date,
     ]);
-    const todayKey = isValidDateKey(req.query.today) ? req.query.today : localTodayKey();
+    const todayKey = isValidDateKey(req.query.today) ? req.query.today : getAuthoritativeTodayKey();
     const settings = getPublicSettings();
     const stats = computeMemberStats(memberId, settings, todayKey);
 
@@ -630,13 +652,14 @@ export function createApp(db, options = {}) {
 
   app.post('/api/dsa', async (req, res) => {
     const memberId = cleanText(req.body?.memberId, 40);
-    const date = isValidDateKey(req.body?.date) ? req.body.date : localTodayKey();
+    const date = isValidDateKey(req.body?.date) ? req.body.date : getAuthoritativeTodayKey();
     const title = cleanText(req.body?.title, 200);
     if (!title) {
       return res.status(400).json({ error: 'Problem title is required' });
     }
     const member = requireMemberAuth(req, res, memberId);
     if (!member) return;
+    if (!checkDateEditable(res, memberId, date)) return;
 
     const platform = DSA_PLATFORMS.includes(req.body?.platform) ? req.body.platform : 'LeetCode';
     const difficulty = DSA_DIFFICULTIES.includes(req.body?.difficulty)
@@ -692,6 +715,7 @@ export function createApp(db, options = {}) {
     if (!entry) return res.status(404).json({ error: 'Entry not found' });
     const member = requireMemberAuth(req, res, entry.member_id);
     if (!member) return;
+    if (!checkDateEditable(res, entry.member_id, entry.log_date)) return;
 
     db.run('DELETE FROM dsa_entries WHERE id = ?', [id]);
     await db.persist();
@@ -730,13 +754,14 @@ export function createApp(db, options = {}) {
 
   app.post('/api/jobs', async (req, res) => {
     const memberId = cleanText(req.body?.memberId, 40);
-    const date = isValidDateKey(req.body?.date) ? req.body.date : localTodayKey();
+    const date = isValidDateKey(req.body?.date) ? req.body.date : getAuthoritativeTodayKey();
     const company = cleanText(req.body?.company, 150);
     if (!company) {
       return res.status(400).json({ error: 'Company name is required' });
     }
     const member = requireMemberAuth(req, res, memberId);
     if (!member) return;
+    if (!checkDateEditable(res, memberId, date)) return;
 
     const role = cleanText(req.body?.role, 150);
     const status = JOB_STATUSES.includes(req.body?.status) ? req.body.status : 'Applied';
@@ -814,6 +839,7 @@ export function createApp(db, options = {}) {
     if (!entry) return res.status(404).json({ error: 'Job entry not found' });
     const member = requireMemberAuth(req, res, entry.member_id);
     if (!member) return;
+    if (!checkDateEditable(res, entry.member_id, entry.log_date)) return;
 
     db.run('DELETE FROM job_entries WHERE id = ?', [id]);
     await db.persist();

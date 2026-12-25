@@ -23,10 +23,11 @@ import {
 } from '../../shared/prepPillars.js';
 import { formatDisplayDate, shiftDateKey } from '../lib/date.js';
 
-function HabitCheck({ done, accent, onClick }) {
+function HabitCheck({ done, accent, disabled = false, onClick }) {
   return (
     <button
       type="button"
+      disabled={disabled}
       onClick={onClick}
       aria-pressed={done}
       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 transition-all duration-150 ${
@@ -121,6 +122,20 @@ export default function TodayTracker({
     url: '',
   });
 
+  const backfillExemptId = data.backfillExemptMemberId || 'm1';
+  const canBackfill = activeMember?.id === backfillExemptId;
+  const isPastDateLocked = selectedDate < todayKey && !canBackfill;
+  const isDateLocked = isPastDateLocked || selectedDate > todayKey;
+
+  useEffect(() => {
+    Object.values(debounceTimersRef.current).forEach(clearTimeout);
+    debounceTimersRef.current = {};
+    if (isDateLocked) {
+      setShowDsaForm(false);
+      setShowJobForm(false);
+    }
+  }, [activeMember?.id, selectedDate, isDateLocked]);
+
   const score = useMemo(() => computeDailyScore(draft, settings), [draft, settings]);
 
   const memberDsaEntries = useMemo(
@@ -142,7 +157,7 @@ export default function TodayTracker({
   }, [draft.core_subjects]);
 
   function applyImmediatePatch(patch) {
-    if (!activeMember) return;
+    if (!activeMember || isDateLocked) return;
     if (!isUnlocked) {
       onRequestUnlock(activeMember);
       return;
@@ -152,7 +167,7 @@ export default function TodayTracker({
   }
 
   function applyDebouncedField(field, value) {
-    if (!activeMember) return;
+    if (!activeMember || isDateLocked) return;
     if (!isUnlocked) {
       onRequestUnlock(activeMember);
       return;
@@ -172,6 +187,7 @@ export default function TodayTracker({
   }
 
   function toggleCoreSubject(subj) {
+    if (isDateLocked) return;
     const exists = selectedCoreSubjects.includes(subj);
     const nextList = exists
       ? selectedCoreSubjects.filter((s) => s !== subj)
@@ -184,7 +200,7 @@ export default function TodayTracker({
 
   async function submitDsaProblem(e) {
     e.preventDefault();
-    if (!dsaForm.title.trim() || !activeMember) return;
+    if (isDateLocked || !dsaForm.title.trim() || !activeMember) return;
     const ok = await onAddDsaEntry({
       memberId: activeMember.id,
       date: selectedDate,
@@ -198,7 +214,7 @@ export default function TodayTracker({
 
   async function submitJobApplication(e) {
     e.preventDefault();
-    if (!jobForm.company.trim() || !activeMember) return;
+    if (isDateLocked || !jobForm.company.trim() || !activeMember) return;
     const ok = await onAddJobEntry({
       memberId: activeMember.id,
       date: selectedDate,
@@ -283,7 +299,7 @@ export default function TodayTracker({
                   </div>
                   <p className="mt-0.5 text-sm text-[var(--text-secondary)]">
                     {formatDisplayDate(selectedDate)}
-                    {!isToday && ' · Backfilling past date'}
+                    {!isToday && (isPastDateLocked ? ' · Locked after 00:00 IST' : ' · Backfilling past date')}
                   </p>
                 </div>
 
@@ -362,6 +378,22 @@ export default function TodayTracker({
                   />
                 </div>
               </div>
+
+              {isDateLocked && (
+                <div className="tinted-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border-amber-500/35 px-4 py-2.5 text-[0.8125rem]">
+                  <span className="inline-flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
+                    <Lock className="h-4 w-4 shrink-0" />
+                    Past dates lock at 00:00 IST. Viewing {formatDisplayDate(selectedDate)} (read-only).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChangeDate(todayKey)}
+                    className="rounded-full bg-[var(--text-primary)] px-3 py-1 text-xs font-semibold text-[var(--bg-app)]"
+                  >
+                    Go to Today
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -417,6 +449,7 @@ export default function TodayTracker({
                     <button
                       key={idx}
                       type="button"
+                      disabled={isDateLocked}
                       onClick={() =>
                         applyImmediatePatch({
                           dsa_count: filled && dsaCount === idx + 1 ? idx : idx + 1,
@@ -438,6 +471,7 @@ export default function TodayTracker({
               <div className="mt-3.5 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={isDateLocked}
                   onClick={() => applyImmediatePatch({ dsa_count: Math.max(0, dsaCount - 1) })}
                   className="control-chip flex h-9 w-9 items-center justify-center rounded-full"
                   aria-label="Decrease DSA count"
@@ -446,6 +480,7 @@ export default function TodayTracker({
                 </button>
                 <button
                   type="button"
+                  disabled={isDateLocked}
                   onClick={() => applyImmediatePatch({ dsa_count: dsaCount + 1 })}
                   className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[var(--text-primary)] px-4 text-[0.8125rem] font-semibold text-[var(--bg-app)] transition hover:opacity-90"
                 >
@@ -454,19 +489,22 @@ export default function TodayTracker({
                 {!score.pillarsDone.dsa && (
                   <button
                     type="button"
+                    disabled={isDateLocked}
                     onClick={() => applyImmediatePatch({ dsa_count: settings.dsaTarget })}
                     className="control-chip h-9 rounded-full px-3.5 text-[0.8125rem] font-semibold"
                   >
                     Hit {settings.dsaTarget}/{settings.dsaTarget}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowDsaForm((v) => !v)}
-                  className="ml-auto text-[0.8125rem] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-                >
-                  {showDsaForm ? 'Cancel' : '+ Log problem'}
-                </button>
+                {!isDateLocked && (
+                  <button
+                    type="button"
+                    onClick={() => setShowDsaForm((v) => !v)}
+                    className="ml-auto text-[0.8125rem] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                  >
+                    {showDsaForm ? 'Cancel' : '+ Log problem'}
+                  </button>
+                )}
               </div>
 
               {showDsaForm && (
@@ -550,14 +588,16 @@ export default function TodayTracker({
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => onDeleteDsaEntry(item.id, activeMember.id)}
-                        className="text-[var(--text-muted)] hover:text-rose-500"
-                        aria-label="Remove problem"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                      {!isDateLocked && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteDsaEntry(item.id, activeMember.id)}
+                          className="text-[var(--text-muted)] hover:text-rose-500"
+                          aria-label="Remove problem"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
                     </span>
                   ))}
                 </div>
@@ -617,6 +657,7 @@ export default function TodayTracker({
               <div className="mt-3.5 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={isDateLocked}
                   onClick={() => applyImmediatePatch({ jobs_count: Math.max(0, jobsCount - 1) })}
                   className="control-chip flex h-9 w-9 items-center justify-center rounded-full"
                   aria-label="Decrease job applications count"
@@ -625,6 +666,7 @@ export default function TodayTracker({
                 </button>
                 <button
                   type="button"
+                  disabled={isDateLocked}
                   onClick={() => applyImmediatePatch({ jobs_count: jobsCount + 1 })}
                   className="inline-flex h-9 items-center gap-1 rounded-full bg-[var(--text-primary)] px-4 text-[0.8125rem] font-semibold text-[var(--bg-app)] transition hover:opacity-90"
                 >
@@ -632,6 +674,7 @@ export default function TodayTracker({
                 </button>
                 <button
                   type="button"
+                  disabled={isDateLocked}
                   onClick={() => applyImmediatePatch({ jobs_count: jobsCount + 5 })}
                   className="control-chip h-9 rounded-full px-3.5 text-[0.8125rem] font-semibold"
                 >
@@ -640,19 +683,22 @@ export default function TodayTracker({
                 {!score.pillarsDone.jobs && (
                   <button
                     type="button"
+                    disabled={isDateLocked}
                     onClick={() => applyImmediatePatch({ jobs_count: settings.jobsTarget })}
                     className="control-chip h-9 rounded-full px-3.5 text-[0.8125rem] font-semibold text-emerald-700 dark:text-emerald-300"
                   >
                     Hit {settings.jobsTarget}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowJobForm((v) => !v)}
-                  className="ml-auto text-[0.8125rem] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
-                >
-                  {showJobForm ? 'Cancel' : '+ Log company'}
-                </button>
+                {!isDateLocked && (
+                  <button
+                    type="button"
+                    onClick={() => setShowJobForm((v) => !v)}
+                    className="ml-auto text-[0.8125rem] font-semibold text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
+                  >
+                    {showJobForm ? 'Cancel' : '+ Log company'}
+                  </button>
+                )}
               </div>
 
               {showJobForm && (
@@ -715,14 +761,16 @@ export default function TodayTracker({
                     >
                       <span className="font-semibold text-[var(--text-primary)]">{item.company}</span>
                       {item.role && <span className="text-[var(--text-muted)]">· {item.role}</span>}
-                      <button
-                        type="button"
-                        onClick={() => onDeleteJobEntry(item.id, activeMember.id)}
-                        className="text-[var(--text-muted)] hover:text-rose-500"
-                        aria-label="Remove application"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
+                      {!isDateLocked && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteJobEntry(item.id, activeMember.id)}
+                          className="text-[var(--text-muted)] hover:text-rose-500"
+                          aria-label="Remove application"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
                     </span>
                   ))}
                 </div>
@@ -743,6 +791,7 @@ export default function TodayTracker({
                   <HabitCheck
                     done={Boolean(draft.projects_done)}
                     accent="#d97706"
+                    disabled={isDateLocked}
                     onClick={() =>
                       applyImmediatePatch({ projects_done: draft.projects_done ? 0 : 1 })
                     }
@@ -763,6 +812,7 @@ export default function TodayTracker({
                     <button
                       key={mins}
                       type="button"
+                      disabled={isDateLocked}
                       onClick={() =>
                         applyImmediatePatch({ projects_minutes: mins, projects_done: 1 })
                       }
@@ -779,13 +829,14 @@ export default function TodayTracker({
                     type="number"
                     min={0}
                     max={1440}
+                    disabled={isDateLocked}
                     value={draft.projects_minutes || 0}
                     onChange={(e) =>
                       applyImmediatePatch({
                         projects_minutes: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="clean-input font-mono-num w-16 rounded-full px-2.5 py-1 text-center text-xs font-semibold"
+                    className="clean-input font-mono-num w-16 rounded-full px-2.5 py-1 text-center text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-60"
                     title="Minutes spent"
                   />
                   <span className="w-6 text-xs font-medium text-[var(--text-muted)]">min</span>
@@ -802,6 +853,7 @@ export default function TodayTracker({
                   <HabitCheck
                     done={Boolean(draft.aptitude_done)}
                     accent="#db2777"
+                    disabled={isDateLocked}
                     onClick={() =>
                       applyImmediatePatch({ aptitude_done: draft.aptitude_done ? 0 : 1 })
                     }
@@ -824,6 +876,7 @@ export default function TodayTracker({
                     <button
                       key={cnt}
                       type="button"
+                      disabled={isDateLocked}
                       onClick={() =>
                         applyImmediatePatch({ aptitude_count: cnt, aptitude_done: 1 })
                       }
@@ -840,13 +893,14 @@ export default function TodayTracker({
                     type="number"
                     min={0}
                     max={500}
+                    disabled={isDateLocked}
                     value={draft.aptitude_count || 0}
                     onChange={(e) =>
                       applyImmediatePatch({
                         aptitude_count: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="clean-input font-mono-num w-16 rounded-full px-2.5 py-1 text-center text-xs font-semibold"
+                    className="clean-input font-mono-num w-16 rounded-full px-2.5 py-1 text-center text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-60"
                     title="Aptitude questions solved"
                   />
                   <span className="w-6 text-xs font-medium text-[var(--text-muted)]">Qs</span>
@@ -863,6 +917,7 @@ export default function TodayTracker({
                   <HabitCheck
                     done={Boolean(draft.communication_done)}
                     accent="#0891b2"
+                    disabled={isDateLocked}
                     onClick={() =>
                       applyImmediatePatch({
                         communication_done: draft.communication_done ? 0 : 1,
@@ -887,6 +942,7 @@ export default function TodayTracker({
                     <button
                       key={mins}
                       type="button"
+                      disabled={isDateLocked}
                       onClick={() =>
                         applyImmediatePatch({
                           communication_minutes: mins,
@@ -906,13 +962,14 @@ export default function TodayTracker({
                     type="number"
                     min={0}
                     max={1440}
+                    disabled={isDateLocked}
                     value={draft.communication_minutes || 0}
                     onChange={(e) =>
                       applyImmediatePatch({
                         communication_minutes: Math.max(0, Number(e.target.value) || 0),
                       })
                     }
-                    className="clean-input font-mono-num w-16 rounded-full px-2.5 py-1 text-center text-xs font-semibold"
+                    className="clean-input font-mono-num w-16 rounded-full px-2.5 py-1 text-center text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-60"
                     title="Minutes practiced"
                   />
                   <span className="w-6 text-xs font-medium text-[var(--text-muted)]">min</span>
@@ -929,6 +986,7 @@ export default function TodayTracker({
                   <HabitCheck
                     done={Boolean(draft.core_done)}
                     accent="#7c3aed"
+                    disabled={isDateLocked}
                     onClick={() => applyImmediatePatch({ core_done: draft.core_done ? 0 : 1 })}
                   />
                   <div>
@@ -951,6 +1009,7 @@ export default function TodayTracker({
                       <button
                         key={subj}
                         type="button"
+                        disabled={isDateLocked}
                         onClick={() => toggleCoreSubject(subj)}
                         className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                           active ? 'bg-violet-600 text-white' : 'control-chip'
@@ -973,6 +1032,7 @@ export default function TodayTracker({
                   <HabitCheck
                     done={Boolean(draft.system_design_done)}
                     accent="#ea580c"
+                    disabled={isDateLocked}
                     onClick={() =>
                       applyImmediatePatch({
                         system_design_done: draft.system_design_done ? 0 : 1,
@@ -999,6 +1059,7 @@ export default function TodayTracker({
                       <button
                         key={track}
                         type="button"
+                        disabled={isDateLocked}
                         onClick={() =>
                           applyImmediatePatch({
                             system_design_track: active ? '' : track,
@@ -1117,10 +1178,15 @@ export default function TodayTracker({
             </p>
             <textarea
               rows={4}
+              disabled={isDateLocked}
               value={draft.daily_reflection || ''}
               onChange={(e) => applyDebouncedField('daily_reflection', e.target.value)}
-              placeholder="Write what clicked today, blockers, or tomorrow's priority..."
-              className="clean-input mt-3 w-full resize-none rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed"
+              placeholder={
+                isDateLocked
+                  ? 'Locked after 00:00 IST — no reflection logged'
+                  : "Write what clicked today, blockers, or tomorrow's priority..."
+              }
+              className="clean-input mt-3 w-full resize-none rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed disabled:cursor-not-allowed disabled:opacity-60"
             />
           </div>
         </aside>

@@ -60,7 +60,8 @@ test('computeDailyScore handles partial and full 7/7 completion', () => {
 test('API persists daily logs, itemized entries, projects, and enforces optional PIN auth', async () => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prepsquad-test-'));
   const dbPath = path.join(tmpDir, 'tracker.sqlite');
-  let ctx = await startTestServer(dbPath);
+  const fixedNow = () => new Date('2026-12-16T12:00:00+05:30');
+  let ctx = await startTestServer(dbPath, { nowFn: fixedNow });
 
   try {
     // 1. Bootstrap returns 3 members & default targets
@@ -207,7 +208,7 @@ test('API persists daily logs, itemized entries, projects, and enforces optional
 
     // 7. Restart DB from disk and verify persistence
     await ctx.close();
-    ctx = await startTestServer(dbPath);
+    ctx = await startTestServer(dbPath, { nowFn: fixedNow });
     const afterRestart = await (
       await fetch(`${ctx.baseUrl}/api/bootstrap?date=2026-12-16&today=2026-12-16`)
     ).json();
@@ -484,6 +485,122 @@ test('Email reminders, 7/7 immediate celebration, deduplication, and privacy iso
     } finally {
       await ctxNoSecret.close();
     }
+  } finally {
+    await ctx.close();
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Locks past dates immediately at 00:00 IST for non-m1 members while allowing m1', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prepsquad-lock-'));
+  const dbPath = path.join(tmpDir, 'tracker.sqlite');
+  let currentNow = new Date('2026-12-25T23:59:59+05:30');
+
+  const ctx = await startTestServer(dbPath, {
+    nowFn: () => currentNow,
+    timeZone: 'Asia/Kolkata',
+  });
+
+  try {
+    // At 23:59:59 IST on Dec 25, m3 can edit Dec 25 and log DSA/jobs for Dec 25
+    const beforeMidnightLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-25`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 1 }),
+    });
+    assert.equal(beforeMidnightLog.status, 200);
+
+    const dsaRes = await fetch(`${ctx.baseUrl}/api/dsa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm3', date: '2026-12-25', title: 'Two Sum' }),
+    });
+    assert.equal(dsaRes.status, 201);
+    const dsaData = await dsaRes.json();
+
+    const jobRes = await fetch(`${ctx.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm2', date: '2026-12-25', company: 'Beta Corp' }),
+    });
+    assert.equal(jobRes.status, 201);
+    const jobData = await jobRes.json();
+
+    // Clock crosses midnight to 00:00:00 IST on Dec 26
+    currentNow = new Date('2026-12-26T00:00:00+05:30');
+
+    // Bootstrap reports authoritative serverToday = 2026-12-26 even if query param spoofs today
+    const boot = await (
+      await fetch(`${ctx.baseUrl}/api/bootstrap?date=2026-12-25&today=2026-12-25`)
+    ).json();
+    assert.equal(boot.serverToday, '2026-12-26');
+    assert.equal(boot.backfillExemptMemberId, 'm1');
+
+    // m3 & m2 are immediately blocked on 2026-12-25 (even with spoofed ?today=2026-12-25)
+    const blockedLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-25?today=2026-12-25`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 3, projects_done: 1 }),
+    });
+    assert.equal(blockedLog.status, 403);
+    const blockedBody = await blockedLog.json();
+    assert.equal(blockedBody.code, 'PAST_DATE_LOCKED');
+    assert.equal(blockedBody.today, '2026-12-26');
+
+    const blockedDsa = await fetch(`${ctx.baseUrl}/api/dsa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm3', date: '2026-12-25', title: 'Late Problem' }),
+    });
+    assert.equal(blockedDsa.status, 403);
+
+    const blockedDeleteDsa = await fetch(`${ctx.baseUrl}/api/dsa/${dsaData.entry.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(blockedDeleteDsa.status, 403);
+
+    const blockedJob = await fetch(`${ctx.baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm2', date: '2026-12-25', company: 'Late Co' }),
+    });
+    assert.equal(blockedJob.status, 403);
+
+    const blockedDeleteJob = await fetch(`${ctx.baseUrl}/api/jobs/${jobData.entry.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(blockedDeleteJob.status, 403);
+
+    // Future dates are blocked too
+    const futureLog = await fetch(`${ctx.baseUrl}/api/logs/m1/2026-12-27`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 1 }),
+    });
+    assert.equal(futureLog.status, 400);
+
+    // m3 CAN log on current IST date (2026-12-26)
+    const todayLog = await fetch(`${ctx.baseUrl}/api/logs/m3/2026-12-26`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 2 }),
+    });
+    assert.equal(todayLog.status, 200);
+
+    // m1 (Nikhil) IS still allowed to edit past dates (e.g. 2026-12-25 and 2026-12-22)
+    const m1PastLog = await fetch(`${ctx.baseUrl}/api/logs/m1/2026-12-25`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsa_count: 3, projects_done: 1 }),
+    });
+    assert.equal(m1PastLog.status, 200);
+
+    const m1PastDsa = await fetch(`${ctx.baseUrl}/api/dsa`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ memberId: 'm1', date: '2026-12-22', title: 'Valid Parentheses' }),
+    });
+    assert.equal(m1PastDsa.status, 201);
   } finally {
     await ctx.close();
     await fs.rm(tmpDir, { recursive: true, force: true });
