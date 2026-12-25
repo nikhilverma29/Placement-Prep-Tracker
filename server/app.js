@@ -94,7 +94,7 @@ export function createApp(db, options = {}) {
     }
     if (dateKey < minEditableDate) {
       res.status(403).json({
-        error: 'Past dates are locked after 5:00 AM IST',
+        error: 'Past dates are locked',
         code: 'PAST_DATE_LOCKED',
         today: serverToday,
         minEditableDate,

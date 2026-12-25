@@ -412,11 +412,7 @@ export default function LogsWorkspace({
                   : todayKey
               }
               onChange={(e) => setNewJob((j) => ({ ...j, date: e.target.value }))}
-              title={
-                effectiveMinDate < todayKey
-                  ? 'Grace window: yesterday locks at 5:00 AM IST'
-                  : 'Past dates are locked after 5:00 AM IST'
-              }
+              title="Application date"
               className="clean-input font-mono-num rounded-xl px-3 py-2 text-[0.8125rem] disabled:cursor-not-allowed disabled:opacity-60"
             />
             <select

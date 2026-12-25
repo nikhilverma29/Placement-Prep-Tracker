@@ -14,7 +14,7 @@ A fast, zero-friction daily placement preparation tracker built for **Nikhil**, 
 ## Current UI & Views
 - **High-Contrast Fluid Layout & Theme Support**: Uses a `92.5rem`-wide responsive layout tuned to a comfortable `14.4px` desktop root scale (`15.5px` on mobile) so everything fits cleanly at 100% laptop zoom, with frosted glass navigation, high-contrast warm light mode & obsidian dark mode (`color-scheme` aware with distinct `--bg-control` chips and `--bg-track` bars), **Plus Jakarta Sans** + **JetBrains Mono** typography, and hairline dividers without heavy nested boxes.
 - **Today** (`src/components/TodayTracker.jsx`):
-  - **Compact 2-Column Desktop Workspace**: Daily targets (`DSA` and `Job Apply`), `0/7` progress bar, date navigation (with a `5:00 AM IST` late-night grace window before locking past dates for all members), and the 5-pillar hairline checklist (with `Done` badges and subtle green row tints for completed items) fit cleanly on desktop without per-pillar note clutter on the left; sticky live **Squad Today** rail (showing all 3 friends' scores, streaks, and quick switching) plus the single optional **Daily Reflection** textarea on the right.
+  - **Compact 2-Column Desktop Workspace**: Daily targets (`DSA` and `Job Apply`), `0/7` progress bar, date navigation (with past dates read-only once locked), and the 5-pillar hairline checklist (with `Done` badges and subtle green row tints for completed items) fit cleanly on desktop without per-pillar note clutter on the left; sticky live **Squad Today** rail (showing all 3 friends' scores, streaks, and quick switching) plus the single optional **Daily Reflection** textarea on the right.
   - Instant optimistic updates on counters/toggles and debounced auto-save on Daily Reflection.
 - **Squad** (`src/components/SquadBoard.jsx`):
   - Unified 3-friend weekly leaderboard strip, side-by-side daily breakdown table across all 7 pillars, and a clickable **30-Day Rhythm** rounded-square heatmap with a fluid shared hover activity card to inspect any past date.
@@ -37,7 +37,7 @@ A fast, zero-friction daily placement preparation tracker built for **Nikhil**, 
 ## Security & Sync Model
 - All 3 friends can view each other's progress freely.
 - Each friend can optionally protect edits on their profile with a **4-digit PIN**, hashed with `scrypt` + per-member salt and verified via HMAC-signed `x-member-token` headers (`server/auth.js`).
-- Dates are tracked authoritatively in `Asia/Kolkata` (`IST`), allowing late-night updates for yesterday until **5:00 AM IST**, after which past dates are read-only for everyone.
+- Dates are tracked authoritatively in `Asia/Kolkata` (`IST`), and past dates are read-only once locked.
 
 ## Tech Stack & Project Structure
 - **Frontend**: React 19, Vite 6, Tailwind CSS v4, Lucide icons (`src/`)
