@@ -123,6 +123,7 @@ export default function TodayTracker({
     url: '',
   });
 
+  const isToday = selectedDate === todayKey;
   const effectiveMinDate = minEditableDate || todayKey;
   const isInGraceWindow =
     !isToday && selectedDate >= effectiveMinDate && selectedDate < todayKey;
@@ -228,7 +229,6 @@ export default function TodayTracker({
     }
   }
 
-  const isToday = selectedDate === todayKey;
   const dsaCount = draft.dsa_count || 0;
   const jobsCount = draft.jobs_count || 0;
   const dsaRemaining = Math.max(0, settings.dsaTarget - dsaCount);
